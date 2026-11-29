@@ -18,6 +18,7 @@
     "ml:dataset": "ts-node --transpile-only src/ml-serving/dataset/build-dataset.ts",
     "ml:predict": "ts-node --transpile-only src/ml-serving/predict.ts",
     "ml:seed": "ts-node --transpile-only scripts/seed-appointments.ts",
+    "ml:segments:aggregate": "ts-node --transpile-only scripts/segmentation-aggregate.ts",
     "eda:v1": "ts-node --transpile-only scripts/eda-v1.ts",
     "normalize:users:v1": "ts-node --transpile-only scripts/normalize-users-v1.ts",
     "test:watch": "jest --watch",
