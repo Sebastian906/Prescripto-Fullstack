@@ -9,6 +9,9 @@ const passing: GatesReport = {
   blocked: false,
   gates: [
     { id: 'G1', criterion: 'volumen', status: 'PASA', evidence: 'reales=2500' },
+    { id: 'G2', criterion: 'consent', status: 'PASA', evidence: 'ok' },
+    { id: 'G3', criterion: 'label', status: 'PASA', evidence: 'ok' },
+    { id: 'G4', criterion: 'phi', status: 'PASA', evidence: 'ok' },
     { id: 'G5', criterion: 'tooling', status: 'PASA', evidence: 'ok' },
     {
       id: 'G2s',
@@ -28,6 +31,19 @@ describe('segmentation gate', () => {
 
   it('runs only with driver on and every required gate PASA', () => {
     expect(segmentationVerdict(passing, 'on').run).toBe(true);
+  });
+
+  it('blocks when a required gate row is missing', () => {
+    const report: GatesReport = {
+      blocked: false,
+      gates: [
+        { id: 'G1', criterion: 'volumen', status: 'PASA', evidence: 'ok' },
+        { id: 'G2', criterion: 'consent', status: 'PASA', evidence: 'ok' },
+        { id: 'G3', criterion: 'label', status: 'PASA', evidence: 'ok' },
+        { id: 'G4', criterion: 'phi', status: 'PASA', evidence: 'ok' },
+      ],
+    };
+    expect(segmentationVerdict(report, 'on').run).toBe(false);
   });
 
   it('treats a required DESCONOCIDO as blocking', () => {

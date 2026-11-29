@@ -20,6 +20,9 @@ export interface SegmentationDecision {
 
 const STATUSES: GateStatus[] = ['PASA', 'NO PASA', 'DESCONOCIDO'];
 
+// El reporte debe traer todos los gates requeridos: un JSON truncado no autoriza.
+const REQUIRED_GATE_IDS = ['G1', 'G2', 'G3', 'G4', 'G5'] as const;
+
 /** Valida la salida de `pnpm ml:gates --json`. No confía en la forma. */
 export function parseGatesReport(raw: string): GatesReport {
   const parsed: unknown = JSON.parse(raw);
@@ -71,6 +74,15 @@ export function segmentationVerdict(
     return {
       run: false,
       reason: `ML_SEGMENTATION_DRIVER=${driver ?? 'unset'}; por defecto está off. No se agrega ni se clusteriza.`,
+    };
+  }
+  const missing = REQUIRED_GATE_IDS.filter(
+    (id) => !report.gates.some((gate) => gate.id === id),
+  );
+  if (missing.length > 0) {
+    return {
+      run: false,
+      reason: `gates.json incompleto: faltan ${missing.join(', ')}. Non-finding: no se autoriza.`,
     };
   }
   const blocking = blockingGates(report);

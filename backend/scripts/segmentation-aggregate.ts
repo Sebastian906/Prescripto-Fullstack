@@ -30,25 +30,26 @@ interface RawRow {
   docData?: { speciality?: unknown };
 }
 
-// Categoría controlada, nunca texto libre: recorta y cae a "unknown".
-function specialityOf(doc: RawRow): string {
+// Solo nombres del catálogo `specialities`; cualquier texto libre cae a unknown.
+function specialityOf(doc: RawRow, allowed: ReadonlySet<string>): string {
   const value = doc.docData?.speciality;
   if (typeof value !== 'string') return 'unknown';
-  const clean = value.trim().slice(0, 64);
-  return clean.length > 0 ? clean : 'unknown';
+  const clean = value.trim();
+  return allowed.has(clean) ? clean : 'unknown';
 }
 
 async function main(): Promise<void> {
   const args = parseArgs();
   const gatesPath = args.get('--gates');
   if (!gatesPath) {
-    console.error(
-      'Falta --gates <ruta a la salida de: pnpm ml:gates --json>',
-    );
+    console.error('Falta --gates <ruta a la salida de: pnpm ml:gates --json>');
     process.exit(2);
   }
   const gates = parseGatesReport(readFileSync(resolve(gatesPath), 'utf8'));
-  const verdict = segmentationVerdict(gates, process.env.ML_SEGMENTATION_DRIVER);
+  const verdict = segmentationVerdict(
+    gates,
+    process.env.ML_SEGMENTATION_DRIVER,
+  );
   if (!verdict.run) {
     console.error(`Segmentación bloqueada: ${verdict.reason}`);
     process.exit(2);
@@ -57,12 +58,23 @@ async function main(): Promise<void> {
   const version = args.get('--version') ?? 'v0.1.0';
   const out = resolve(
     process.cwd(),
-    args.get('--out') ?? `../ml/registry/segmentation-features-${version}.jsonl`,
+    args.get('--out') ??
+      `../ml/registry/segmentation-features-${version}.jsonl`,
   );
 
   await mongoose.connect(mongoUri(args.get('--db')));
   const db = mongoose.connection.db as mongo.Db;
   const granted = await loadGrantedMlConsentUserIds(db);
+  const specialities = new Set<string>(
+    (
+      await db
+        .collection('specialities')
+        .find({}, { projection: { name: 1 } })
+        .toArray()
+    )
+      .map((doc) => String((doc as { name?: unknown }).name ?? '').trim())
+      .filter((name) => name.length > 0),
+  );
   const docs = (await db
     .collection('appointments')
     .find({ isSynthetic: { $ne: true } }, { projection: PROJECTION })
@@ -76,12 +88,15 @@ async function main(): Promise<void> {
   for (const doc of docs) {
     const userId = String(doc.userId ?? '');
     if (!granted.has(userId)) continue;
-    const scheduledAt = slotDateTime(String(doc.slotDate), String(doc.slotTime));
+    const scheduledAt = slotDateTime(
+      String(doc.slotDate),
+      String(doc.slotTime),
+    );
     if (Number.isNaN(scheduledAt.getTime())) continue;
     rows.push({
       timeBand: timeBand(scheduledAt),
       leadTimeDays: leadTimeDays(Number(doc.date), scheduledAt),
-      speciality: specialityOf(doc),
+      speciality: specialityOf(doc, specialities),
     });
   }
 
@@ -108,7 +123,8 @@ async function main(): Promise<void> {
       'solo citas reales con consentimiento ml_training',
     ],
   };
-  const manifestPath = `${out.replace(/\.jsonl?$/i, '')}.manifest.json`;
+  // Mismo criterio que Path.stem de Python: quita el último sufijo del archivo.
+  const manifestPath = `${out.replace(/\.[^./\\]+$/, '')}.manifest.json`;
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   console.log(

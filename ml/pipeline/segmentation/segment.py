@@ -25,6 +25,7 @@ K_MIN, K_MAX = 2, 8
 SEEDS = 30
 TIE_EPS = 0.01
 TOP_SPECIALITIES = 12
+ML_ROOT = Path(__file__).resolve().parents[2]
 
 
 def lead_band(days: int) -> int:
@@ -147,6 +148,20 @@ def main() -> int:
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
 
+    # Valida la salida del smoke antes de leer datos o clusterizar.
+    if args.smoke:
+        if not args.out:
+            print(
+                "--smoke exige --out temporal para no tocar registry/",
+                file=sys.stderr,
+            )
+            return 2
+        out_path = Path(args.out).resolve()
+        registry = (ML_ROOT / "registry").resolve()
+        if out_path == registry or registry in out_path.parents:
+            print("--smoke no puede escribir dentro de registry/", file=sys.stderr)
+            return 2
+
     dataset = Path(args.dataset).resolve()
     manifest_path = dataset.with_name(f"{dataset.stem}.manifest.json")
     if not manifest_path.exists():
@@ -166,9 +181,6 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    if args.smoke and not args.out:
-        print("--smoke exige --out temporal para no tocar registry/", file=sys.stderr)
-        return 2
 
     frame = load(dataset)
     if len(frame) < 30:
@@ -176,7 +188,11 @@ def main() -> int:
         return 2
 
     matrix, encoding = encode(frame)
-    k, sweep = choose_k(matrix, args.seed)
+    try:
+        k, sweep = choose_k(matrix, args.seed)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     labels = KMeans(n_clusters=k, n_init=10, random_state=args.seed).fit_predict(matrix)
     hier = AgglomerativeClustering(n_clusters=k, linkage="ward").fit_predict(matrix)
 
