@@ -1,0 +1,423 @@
+{
+  "benchmark": "v0.1.0",
+  "generatedAt": "2026-12-03T04:04:03.705197+00:00",
+  "conclusive": false,
+  "dataset": {
+    "version": "v0.1.0",
+    "sha256": "aa2879bc442f01f2b2bf8169b1ecb817735cd7a12aee4dc38f5853bc595a9049",
+    "nRows": 2500,
+    "labelRate": 0.344,
+    "source": "synthetic",
+    "includeSynthetic": true,
+    "consentCoverage": 1,
+    "gatesGreen": false
+  },
+  "split": {
+    "seed": 42,
+    "patientLevel": true,
+    "train": 1754,
+    "validation": 352,
+    "holdout": 394,
+    "sha256": "3f2c60f54c0216a7bd22cefe820fb1d2125660347882b1f1d5bbcccdf596be21"
+  },
+  "features": {
+    "count": 15,
+    "order": [
+      "timeBand=morning",
+      "timeBand=afternoon",
+      "timeBand=evening",
+      "timeBand=night",
+      "weekday=0",
+      "weekday=1",
+      "weekday=2",
+      "weekday=3",
+      "weekday=4",
+      "weekday=5",
+      "weekday=6",
+      "leadTimeDays",
+      "priorCount",
+      "priorCancelRate",
+      "priorNoShowRate"
+    ]
+  },
+  "crossValidation": {
+    "strategy": "StratifiedGroupKFold",
+    "folds": 5,
+    "groups": "patient"
+  },
+  "models": {
+    "logistic": {
+      "classWeight": "balanced",
+      "calibration": "sigmoid nativa del modelo",
+      "holdout": {
+        "threshold": 0.494,
+        "auc": 0.4591,
+        "confusion": {
+          "tn": 116,
+          "fp": 134,
+          "fn": 75,
+          "tp": 69
+        },
+        "precision": 0.3399,
+        "recall": 0.4792,
+        "f1": 0.3977,
+        "prAuc": 0.348,
+        "brier": 0.2565
+      },
+      "timing": {
+        "fitSeconds": 0.0332,
+        "predictSeconds": 0.0005
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.5371,
+        "aucStd": 0.0197,
+        "aucByFold": [
+          0.5148,
+          0.5116,
+          0.5549,
+          0.5553,
+          0.5492
+        ]
+      },
+      "delta_auc": 0.0,
+      "bootstrap_vs_logistic": null,
+      "calibration_ok": true
+    },
+    "knn": {
+      "classWeight": null,
+      "calibration": "frecuencias sin calibrar; Brier como diagn\u00f3stico",
+      "holdout": {
+        "threshold": 0.6667,
+        "auc": 0.4997,
+        "confusion": {
+          "tn": 236,
+          "fp": 14,
+          "fn": 138,
+          "tp": 6
+        },
+        "precision": 0.3,
+        "recall": 0.0417,
+        "f1": 0.0732,
+        "prAuc": 0.3511,
+        "brier": 0.2777
+      },
+      "timing": {
+        "fitSeconds": 0.011,
+        "predictSeconds": 0.021
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.54,
+        "aucStd": 0.0291,
+        "aucByFold": [
+          0.5214,
+          0.5362,
+          0.5958,
+          0.5133,
+          0.5335
+        ]
+      },
+      "delta_auc": 0.0406,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0386,
+        "ci_high": 0.1103,
+        "p_value_aprox": 0.144,
+        "validResamples": 1000
+      },
+      "calibration_ok": false
+    },
+    "svm": {
+      "classWeight": "balanced",
+      "calibration": "Platt: CalibratedClassifierCV(sigmoid, ensemble=False)",
+      "holdout": {
+        "threshold": 0.3805,
+        "auc": 0.504,
+        "confusion": {
+          "tn": 207,
+          "fp": 43,
+          "fn": 111,
+          "tp": 33
+        },
+        "precision": 0.4342,
+        "recall": 0.2292,
+        "f1": 0.3,
+        "prAuc": 0.4076,
+        "brier": 0.2345
+      },
+      "timing": {
+        "fitSeconds": 1.1775,
+        "predictSeconds": 0.0657
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.5519,
+        "aucStd": 0.0216,
+        "aucByFold": [
+          0.5746,
+          0.523,
+          0.5791,
+          0.5388,
+          0.5441
+        ]
+      },
+      "delta_auc": 0.0449,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0204,
+        "ci_high": 0.1024,
+        "p_value_aprox": 0.089,
+        "validResamples": 1000
+      },
+      "calibration_ok": true
+    },
+    "decision_tree": {
+      "classWeight": "balanced",
+      "calibration": "frecuencias en hoja, sin calibrar",
+      "holdout": {
+        "threshold": 0.5381,
+        "auc": 0.4507,
+        "confusion": {
+          "tn": 201,
+          "fp": 49,
+          "fn": 125,
+          "tp": 19
+        },
+        "precision": 0.2794,
+        "recall": 0.1319,
+        "f1": 0.1792,
+        "prAuc": 0.3422,
+        "brier": 0.2681
+      },
+      "timing": {
+        "fitSeconds": 0.0063,
+        "predictSeconds": 0.0002
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.512,
+        "aucStd": 0.0223,
+        "aucByFold": [
+          0.4794,
+          0.5033,
+          0.5466,
+          0.5074,
+          0.5234
+        ]
+      },
+      "delta_auc": -0.0084,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0689,
+        "ci_high": 0.0546,
+        "p_value_aprox": 0.592,
+        "validResamples": 1000
+      },
+      "calibration_ok": true
+    },
+    "random_forest": {
+      "classWeight": "balanced",
+      "calibration": "voto medio, sin calibrar",
+      "holdout": {
+        "threshold": 0.5094,
+        "auc": 0.4698,
+        "confusion": {
+          "tn": 171,
+          "fp": 79,
+          "fn": 108,
+          "tp": 36
+        },
+        "precision": 0.313,
+        "recall": 0.25,
+        "f1": 0.278,
+        "prAuc": 0.3393,
+        "brier": 0.2519
+      },
+      "timing": {
+        "fitSeconds": 0.4589,
+        "predictSeconds": 0.0164
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.5313,
+        "aucStd": 0.0302,
+        "aucByFold": [
+          0.5321,
+          0.477,
+          0.569,
+          0.5333,
+          0.5452
+        ]
+      },
+      "delta_auc": 0.0107,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0324,
+        "ci_high": 0.0535,
+        "p_value_aprox": 0.296,
+        "validResamples": 1000
+      },
+      "calibration_ok": true
+    },
+    "hist_gradient_boosting": {
+      "classWeight": "balanced",
+      "calibration": "log-loss nativa",
+      "holdout": {
+        "threshold": 0.4715,
+        "auc": 0.4885,
+        "confusion": {
+          "tn": 113,
+          "fp": 137,
+          "fn": 63,
+          "tp": 81
+        },
+        "precision": 0.3716,
+        "recall": 0.5625,
+        "f1": 0.4475,
+        "prAuc": 0.3559,
+        "brier": 0.264
+      },
+      "timing": {
+        "fitSeconds": 0.1982,
+        "predictSeconds": 0.0038
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.5208,
+        "aucStd": 0.0325,
+        "aucByFold": [
+          0.5439,
+          0.4959,
+          0.5722,
+          0.5076,
+          0.4844
+        ]
+      },
+      "delta_auc": 0.0294,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0446,
+        "ci_high": 0.0971,
+        "p_value_aprox": 0.196,
+        "validResamples": 1000
+      },
+      "calibration_ok": true
+    },
+    "gaussian_nb": {
+      "classWeight": null,
+      "calibration": "probabilidad nativa de NB; sin calibrar",
+      "holdout": {
+        "threshold": 0.3582,
+        "auc": 0.4611,
+        "confusion": {
+          "tn": 122,
+          "fp": 128,
+          "fn": 82,
+          "tp": 62
+        },
+        "precision": 0.3263,
+        "recall": 0.4306,
+        "f1": 0.3713,
+        "prAuc": 0.3535,
+        "brier": 0.2621
+      },
+      "timing": {
+        "fitSeconds": 0.0021,
+        "predictSeconds": 0.0004
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.5344,
+        "aucStd": 0.0155,
+        "aucByFold": [
+          0.51,
+          0.5244,
+          0.5467,
+          0.5527,
+          0.5383
+        ]
+      },
+      "delta_auc": 0.002,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0089,
+        "ci_high": 0.0131,
+        "p_value_aprox": 0.375,
+        "validResamples": 1000
+      },
+      "calibration_ok": true
+    },
+    "dummy": {
+      "classWeight": null,
+      "calibration": "prior constante (referencia: AUC 0.5)",
+      "holdout": {
+        "threshold": 0.5,
+        "auc": 0.5,
+        "confusion": {
+          "tn": 250,
+          "fp": 0,
+          "fn": 144,
+          "tp": 0
+        },
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "prAuc": 0.3655,
+        "brier": 0.2326
+      },
+      "timing": {
+        "fitSeconds": 0.0005,
+        "predictSeconds": 0.0003
+      },
+      "cv": {
+        "folds": 5,
+        "foldsUsed": 5,
+        "aucMean": 0.5,
+        "aucStd": 0.0,
+        "aucByFold": [
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "delta_auc": 0.0409,
+      "bootstrap_vs_logistic": {
+        "ci_low": -0.0117,
+        "ci_high": 0.0917,
+        "p_value_aprox": 0.067,
+        "validResamples": 1000
+      },
+      "calibration_ok": true
+    }
+  },
+  "versions": {
+    "python": "3.14.2",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1"
+  },
+  "decision": {
+    "keep_logistic": true,
+    "challenger": null,
+    "delta_auc": 0.0,
+    "ci_low": 0.0,
+    "ci_high": 0.0,
+    "calibration_ok": true,
+    "rule": "challenger gana si delta_auc >= 0.03, CI95 excluye 0 y Brier <= logistic + 0.02"
+  },
+  "limitations": [
+    "~2500 filas: muestra peque\u00f1a, intervalos amplios.",
+    "desbalance de clases (labelRate=0.344); class_weight='balanced' donde aplica.",
+    "7 comparaciones contra logistic sin correcci\u00f3n por comparaciones m\u00faltiples; el umbral delta_auc=0.03 y el CI bootstrap son la salvaguarda.",
+    "split paciente-nivel 70/15/15: un paciente nunca cruza lados, pero reduce filas efectivas.",
+    "threshold Youden elegido en validation y aplicado una sola vez al holdout.",
+    "bootstrap CI95 por paciente (n_boot=1000) sobre el holdout; remuestrea pacientes, no filas.",
+    "KNN y GaussianNB sin calibraci\u00f3n post-hoc; Brier es el diagn\u00f3stico.",
+    "ning\u00fan modelo se exporta; el serving sigue usando logistic.",
+    "conclusive=false mientras source!=mongo o consent<0.95: el dataset sint\u00e9tico no puede sostener la decisi\u00f3n."
+  ]
+}
