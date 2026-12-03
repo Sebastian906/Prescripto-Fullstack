@@ -3,11 +3,13 @@
 Reutiliza `design_matrix`, `group_masks`, `scores` y `youden_threshold` de
 `02_train.py` cargándolo por ruta: el nombre empieza por dígito y no es
 importable. Mismo dataset/manifest, mismo split paciente-nivel 70/15/15 y mismo
-seed que el baseline; el holdout se evalúa una sola vez.
+seed que el baseline. Entrena con train, elige el umbral en validation y toca
+el holdout una sola vez.
 
 Nunca exporta modelo ni toca `model-*.json`, `metrics.json`, `golden.json` ni
-`score.ts`. Siempre escribe el reporte; `conclusive` solo es true con gates
-verdes (source=mongo y consent>=0.95) y sin `--smoke`.
+`score.ts`. Siempre escribe el reporte; `conclusive` solo es true sin `--smoke`,
+con source=mongo, >= 2000 filas, consent>=0.95 y una salida de
+`pnpm ml:gates --json` con `blocked: false` (vía `--gates`).
 """
 from __future__ import annotations
 
@@ -44,6 +46,7 @@ N_BOOT = 1000
 DELTA_AUC_MIN = 0.03
 BRIER_TOLERANCE = 0.02
 CV_FOLDS = 5
+MIN_APPOINTMENTS = 2000
 
 
 def load_train():
@@ -203,11 +206,27 @@ def bootstrap_ci(
     }
 
 
-def split_digest(keys: pd.Series, seed: int) -> str:
+def split_digest(frame: pd.DataFrame, masks: dict[str, pd.Series], seed: int) -> str:
+    """Hash del split: seed + (patientKey -> splitName). Un cambio de asignación cambia."""
+    assignments: dict[str, str] = {}
+    for split, mask in masks.items():
+        for key in frame.loc[mask, "patientKey"].astype(str):
+            assignments[key] = split
     payload = json.dumps(
-        {"seed": seed, "patients": sorted({str(key) for key in keys})}, sort_keys=True
+        {"seed": seed, "assignments": sorted(assignments.items())}, sort_keys=True
     )
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def load_gate_report(path: str) -> dict | None:
+    """Lee la salida de `pnpm ml:gates --json`; sin archivo no hay evidencia."""
+    if not path:
+        return None
+    try:
+        report = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return report if isinstance(report, dict) else None
 
 
 def library_versions() -> dict:
@@ -226,6 +245,7 @@ def main() -> int:
     parser.add_argument("--version", default="v0.1.0")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", default="")
+    parser.add_argument("--gates", default="", help="salida JSON de pnpm ml:gates --json")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
 
@@ -256,17 +276,26 @@ def main() -> int:
         return 2
 
     consent = manifest.get("consentCoverage")
+    consent_ok = (
+        isinstance(consent, (int, float)) and consent >= TRAIN.MIN_CONSENT_COVERAGE
+    )
+    volume_ok = int(manifest.get("nRows") or 0) >= MIN_APPOINTMENTS
+    gate_report = load_gate_report(args.gates)
+    gates_ok = gate_report is not None and gate_report.get("blocked") is False
     gates_green = (
-        manifest.get("source") == "mongo"
-        and isinstance(consent, (int, float))
-        and consent >= TRAIN.MIN_CONSENT_COVERAGE
+        manifest.get("source") == "mongo" and volume_ok and consent_ok and gates_ok
     )
     if not gates_green and not args.smoke:
-        print(
-            f"gates no verdes (source={manifest.get('source')}, consent={consent}): "
-            "el reporte saldrá conclusive=false",
-            file=sys.stderr,
-        )
+        reasons = []
+        if manifest.get("source") != "mongo":
+            reasons.append(f"source={manifest.get('source')}")
+        if not volume_ok:
+            reasons.append(f"nRows={manifest.get('nRows')} < {MIN_APPOINTMENTS}")
+        if not consent_ok:
+            reasons.append(f"consent={consent}")
+        if not gates_ok:
+            reasons.append("sin evidencia de ml:gates (--gates)")
+        print(f"conclusive=false: {'; '.join(reasons)}", file=sys.stderr)
 
     frame = pd.read_json(dataset, lines=True)
     if len(frame) < TRAIN.MIN_ROWS:
@@ -295,6 +324,7 @@ def main() -> int:
             print(f"split {split} insuficiente para AUC", file=sys.stderr)
             return 2
 
+    matrix_train, labels_train = matrix[train_mask], labels[train_mask]
     matrix_fit, labels_fit, groups_fit = matrix[fit_mask], labels[fit_mask], groups[fit_mask]
     matrix_val, labels_val = matrix[val_mask], labels[val_mask]
     matrix_hold, labels_hold, groups_hold = matrix[hold_mask], labels[hold_mask], groups[hold_mask]
@@ -305,7 +335,7 @@ def main() -> int:
 
     for name, (factory, class_weight, calibration) in catalog.items():
         started = time.perf_counter()
-        model = factory().fit(matrix_fit, labels_fit)
+        model = factory().fit(matrix_train, labels_train)
         fit_seconds = time.perf_counter() - started
 
         # Umbral solo en validation; holdout se toca una vez.
@@ -327,7 +357,7 @@ def main() -> int:
                 "predictSeconds": round(predict_seconds, 4),
             },
         }
-        print(f"fit {name}: {len(matrix_fit)} filas")
+        print(f"fit {name}: {len(matrix_train)} filas")
 
     cv = StratifiedGroupKFold(n_splits=CV_FOLDS, shuffle=True, random_state=args.seed)
     for name, (factory, _, _) in catalog.items():
@@ -412,6 +442,12 @@ def main() -> int:
             "includeSynthetic": manifest.get("includeSynthetic"),
             "consentCoverage": consent,
             "gatesGreen": bool(gates_green),
+            "volumeOk": bool(volume_ok),
+            "gateReport": (
+                None
+                if gate_report is None
+                else {"blocked": bool(gate_report.get("blocked"))}
+            ),
         },
         "split": {
             "seed": args.seed,
@@ -419,7 +455,7 @@ def main() -> int:
             "train": int(train_mask.sum()),
             "validation": int(val_mask.sum()),
             "holdout": int(hold_mask.sum()),
-            "sha256": split_digest(frame["patientKey"], args.seed),
+            "sha256": split_digest(frame, masks, args.seed),
         },
         "features": {
             "count": len(TRAIN.FEATURE_ORDER),
@@ -438,11 +474,11 @@ def main() -> int:
             f"desbalance de clases (labelRate={round(float(labels.mean()), 4)}); class_weight='balanced' donde aplica.",
             f"{len(catalog) - 1} comparaciones contra logistic sin corrección por comparaciones múltiples; el umbral delta_auc={DELTA_AUC_MIN} y el CI bootstrap son la salvaguarda.",
             "split paciente-nivel 70/15/15: un paciente nunca cruza lados, pero reduce filas efectivas.",
-            "threshold Youden elegido en validation y aplicado una sola vez al holdout.",
+            "modelo entrenado solo con train; threshold Youden en validation y aplicado una sola vez al holdout.",
             "bootstrap CI95 por paciente (n_boot=1000) sobre el holdout; remuestrea pacientes, no filas.",
             "KNN y GaussianNB sin calibración post-hoc; Brier es el diagnóstico.",
             "ningún modelo se exporta; el serving sigue usando logistic.",
-            "conclusive=false mientras source!=mongo o consent<0.95: el dataset sintético no puede sostener la decisión.",
+            "conclusive=false mientras source!=mongo, nRows<2000, consent<0.95 o falte la salida de ml:gates: el dataset sintético no puede sostener la decisión.",
         ],
     }
 

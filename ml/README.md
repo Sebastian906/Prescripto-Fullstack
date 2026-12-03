@@ -76,7 +76,8 @@ serving artifact is touched.
 hist_gradient_boosting, gaussian_nb, dummy.
 - Split: patient-level 70/15/15 (group_masks), 5-fold StratifiedGroupKFold
 on train+validation, seed=42.
-- Threshold: Youden on validation only; holdout is scored once.
+- Final model: fit on train only; threshold (Youden) on validation only;
+holdout is scored once, so the threshold never uses a row the model trained on.
 - Reported per model: AUC, PR-AUC, Brier, precision, recall, F1, confusion,
 CV mean/std, fit/predict seconds, class_weight, calibration method.
 - Bootstrap: 1000 resamples by patient over the holdout, 95% CI of the AUC
@@ -88,11 +89,12 @@ are reported uncalibrated and their Brier score is the diagnostic. Only
 class_weight='balanced' is used (sklearn native, no new dependency).
 
 **Decision (provisional).** Run: 2,500 synthetic appointments
-(`source=synthetic`, dataset sha256 `aa2879bc…`), holdout n=394, seed 42,
-`gatesGreen=false`. No challenger qualified: logistic holdout AUC 0.4591; the
-best delta was SVM (+0.0449) but its bootstrap CI95 spans zero
-([-0.0204, +0.1024]). Every model sits at AUC ≈ 0.46–0.50 and Dummy = 0.5000,
-i.e. the synthetic generator carries no learnable no-show signal.
+(`source=synthetic`, dataset sha256 `aa2879bc…`, split sha256 `40373e30…`),
+train/validation/holdout 1754/352/394, seed 42, `gatesGreen=false`. No
+challenger qualified: logistic holdout AUC 0.4671; the best delta was SVM
+(+0.0381) but its bootstrap CI95 spans zero ([-0.0273, +0.0953]). Every model
+sits at AUC ≈ 0.45–0.51 and Dummy = 0.5000 with the best Brier (0.2323 vs
+0.2547), i.e. the synthetic generator carries no learnable no-show signal.
 
 Verdict: **keep Logistic**. This run validates the pipeline, not the
 hypothesis. Re-run on >= 2000 real appointments with green gates before
@@ -101,10 +103,12 @@ treating the numbers as evidence. No serving issue is opened.
 --smoke --out <tmp> runs the whole pipeline on a fixture and never writes
 inside registry/.
 
-`conclusive` is `true` only with `source == "mongo"` and consent >= 95% (and no
-`--smoke`). A synthetic or external dataset still produces a full report, but
-marked `conclusive: false` and `gatesGreen: false`: those numbers are reference
-only and cannot support the decision.
+`conclusive` is `true` only with `source == "mongo"`, at least 2000 rows
+(`dataset.nRows`), consent >= 95%, a gate report with `blocked: false` passed
+via `--gates <output-of-pnpm-ml:gates-json>`, and no `--smoke`. A synthetic or
+external dataset still produces a full report, but marked `conclusive: false`
+and `gatesGreen: false`: those numbers are reference only and cannot support the
+decision.
 
 ## Local data (never versioned)
 data/ holds local datasets only. See data/README.md (./data/README.md) for

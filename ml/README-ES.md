@@ -76,7 +76,8 @@ ningún modelo ni toca artefactos de serving.
 hist_gradient_boosting, gaussian_nb, dummy.
 - Split: paciente-nivel 70/15/15 (group_masks), 5-fold StratifiedGroupKFold
 sobre train+validation, seed=42.
-- Umbral: Youden solo en validation; el holdout se puntúa una vez.
+- Modelo final: ajustado únicamente con los datos de entrenamiento; umbral (Youden) determinado solo con los datos de validación;
+el conjunto de prueba (holdout) se evalúa una sola vez, de modo que el umbral nunca utiliza una fila con la que el modelo haya sido entrenado.
 - Por modelo: AUC, PR-AUC, Brier, precision, recall, F1, matriz de confusión,
 media/desvío de CV, segundos de fit/predict, class_weight y método de
 calibración.
