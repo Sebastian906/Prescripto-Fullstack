@@ -11,3 +11,5 @@ __pycache__/
 registry/*.jsonl
 registry/dataset_manifest.json
 registry/*.manifest.json
+registry/*.csv
+reports/*.md

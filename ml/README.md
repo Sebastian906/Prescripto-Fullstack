@@ -64,6 +64,99 @@ python pipeline/check_artifact.py registry/model-v0.1.0.json registry/golden.jso
 python pipeline/04_benchmark.py --dataset registry/dataset-v0.1.0.jsonl --version v0.1.0
 ```
 
+## Demand / Lead-Time Regression Track (separate from no-show)
+
+This track predicts **weekly appointment count per speciality**. It is **not**
+the no-show classifier: it does not read `registry/dataset-v0.1.0.jsonl`, does
+not write `model-*.json`, `metrics.json` or `golden.json`, and does not touch
+serving.
+
+### 1. Dataset (backend, TS)
+
+The builder lives in `backend/src/ml-serving/dataset/build-demand-dataset.ts`.
+It reuses `cli.ts` (`parseArgs`, `mongoUri`, `sha256Hex`) and `consent-gate.ts`
+(`ml_training` consent). It is a standalone script, not a NestJS module.
+
+```bash
+cd backend
+
+# Real data (excludes isSynthetic by default)
+pnpm exec ts-node --transpile-only \
+  src/ml-serving/dataset/build-demand-dataset.ts --version v0.1.0
+
+# Synthetic seed (2,500 appointments, 180 days, DB prescripto_ml_dev)
+# PowerShell: $env:ML_SEED_ALLOW="true"
+pnpm ml:seed
+pnpm exec ts-node --transpile-only \
+  src/ml-serving/dataset/build-demand-dataset.ts \
+  --db prescripto_ml_dev --version seed --include-synthetic \
+  --out ../ml/registry/demand-seed.csv
+```
+
+Default output: `ml/registry/demand-v0.1.0.csv` plus the sibling manifest
+`demand-v0.1.0.manifest.json` with `sha256`, rows, weeks, specialities,
+`source`, consent coverage and `gitCommit` when available.
+
+| column | meaning |
+| --- | --- |
+| `week_start` | Monday of the week (ISO `YYYY-MM-DD`, UTC) |
+| `speciality_slug` | doctor speciality (`doctors.speciality` → `specialities.slug`) |
+| `y` | appointments for that speciality in that week (target) |
+| `lag_1_week`, `lag_2_week`, `lag_4_week` | previous weeks' counts |
+| `rolling_mean_4_week` | mean of the previous 4 weeks |
+| `week_of_year`, `month` | calendar features from `week_start` |
+
+Privacy: only `userId` (for the consent gate), `docId`, `slotDate`,
+`isSynthetic` and `docData.speciality` are projected. Names, emails, phones,
+addresses, notes and free text are never exported. The builder applies a
+denylist and fails if a forbidden column appears. Appointments whose
+speciality cannot be resolved are dropped.
+
+Consent gate: same rule as no-show (`ml_training` granted, coverage >= 95%).
+`--allow-partial-consent` allows building for inspection, but the manifest
+still reports the real coverage.
+
+Prerequisite: the target DB must have `doctors` with a non-empty `speciality`
+(and, optionally, matching `specialities` documents). If it does not, the
+dataset is empty by design.
+
+### 2. Training (Python)
+
+```bash
+cd ml
+python pipeline/05_demand_regression.py \
+  --input registry/demand-seed.csv \
+  --output-report reports/demand_regression_report.md
+```
+
+- **Time split**: unique weeks are sorted and cut at 80%; never a random
+  `train_test_split`.
+- Models: `LinearRegression` and `Ridge(alpha=1.0)` (with `StandardScaler`).
+- Baselines: `naive_last_value` (`lag_1_week`) and `naive_mean` (train mean per
+  speciality, global mean as fallback).
+- Metrics: MAE, RMSE, R2.
+- `speciality_slug` is one-hot encoded; unseen test columns are filled with 0.
+- If an external CSV has no lag columns, the pipeline recomputes them from `y`
+  with `shift` (past only).
+
+### 3. Data recommendation
+
+With ~2,500 appointments over ~180 days (~26 weeks), the weekly series per
+speciality can fall below 30 points and be very sparse. Weekly aggregation is
+preferable to daily, but honest conclusions need more volume:
+
+- **Synthea** — https://github.com/synthetichealth/synthea — generate a larger
+  population and aggregate `encounters.csv` by `ENCOUNTERCLASS`/`DESCRIPTION`
+  and week. The local sample in `ml/data/synthea/` has ~5k encounters.
+- **NHS Open Data / OpenPrescribing** — https://openprescribing.net/ —
+  aggregated care activity by organisation and period.
+- **data.gov / Kaggle** — search "hospital appointments demand" or
+  "outpatient appointments".
+- **Kaggle "Medical Appointment No Shows"** — structure reference only; its
+  target is no-show, not demand. It is not used here.
+
+This track **is not** part of the no-show classifier.
+
 ## Benchmark (v0.1.0)
 
 pipeline/04_benchmark.py compares eight classifiers on the same dataset,
