@@ -64,6 +64,100 @@ python pipeline/check_artifact.py registry/model-v0.1.0.json registry/golden.jso
 python pipeline/04_benchmark.py --dataset registry/dataset-v0.1.0.jsonl --version v0.1.0
 ```
 
+## Track de regresión de demanda / lead-time (separado del no-show)
+
+Este track predice el **número de citas semanales por especialidad**. **No** es
+el clasificador de no-show: no lee `registry/dataset-v0.1.0.jsonl`, no escribe
+`model-*.json`, `metrics.json` ni `golden.json`, y no toca serving.
+
+### 1. Dataset (backend, TS)
+
+El builder vive en `backend/src/ml-serving/dataset/build-demand-dataset.ts`.
+Reutiliza `cli.ts` (`parseArgs`, `mongoUri`, `sha256Hex`) y `consent-gate.ts`
+(consentimiento `ml_training`). Es un script standalone, no un módulo NestJS.
+
+```bash
+cd backend
+
+# Datos reales (excluye isSynthetic por defecto)
+pnpm exec ts-node --transpile-only \
+  src/ml-serving/dataset/build-demand-dataset.ts --version v0.1.0
+
+# Seed sintético (2.500 citas, 180 días, base prescripto_ml_dev)
+# PowerShell: $env:ML_SEED_ALLOW="true"
+pnpm ml:seed
+pnpm exec ts-node --transpile-only \
+  src/ml-serving/dataset/build-demand-dataset.ts \
+  --db prescripto_ml_dev --version seed --include-synthetic \
+  --out ../ml/registry/demand-seed.csv
+```
+
+Salida por defecto: `ml/registry/demand-v0.1.0.csv` más el manifest hermano
+`demand-v0.1.0.manifest.json` con `sha256`, filas, semanas, especialidades,
+`source`, cobertura de consentimiento y `gitCommit` cuando esté disponible.
+
+| columna | significado |
+| --- | --- |
+| `week_start` | lunes de la semana (ISO `YYYY-MM-DD`, UTC) |
+| `speciality_slug` | especialidad del doctor (`doctors.speciality` → `specialities.slug`) |
+| `y` | citas de esa especialidad en esa semana (target) |
+| `lag_1_week`, `lag_2_week`, `lag_4_week` | conteos de semanas anteriores |
+| `rolling_mean_4_week` | media de las 4 semanas anteriores |
+| `week_of_year`, `month` | features de calendario derivadas de `week_start` |
+
+Privacidad: solo se proyectan `userId` (para el gate de consentimiento),
+`docId`, `slotDate`, `isSynthetic` y `docData.speciality`. Nombres, emails,
+teléfonos, direcciones, notas y texto libre nunca se exportan. El builder aplica
+una denylist y falla si aparece una columna prohibida. Las citas cuya
+especialidad no se puede resolver se descartan.
+
+Gate de consentimiento: misma regla que no-show (`ml_training` granted,
+cobertura >= 95%). `--allow-partial-consent` permite construir para inspección,
+pero el manifest sigue reportando la cobertura real.
+
+Prerrequisito: la base destino debe tener `doctors` con `speciality` no vacía
+(y, opcionalmente, documentos `specialities` que coincidan). Si no los tiene,
+el dataset queda vacío por diseño.
+
+### 2. Entrenamiento (Python)
+
+```bash
+cd ml
+python pipeline/05_demand_regression.py \
+  --input registry/demand-seed.csv \
+  --output-report reports/demand_regression_report.md
+```
+
+- **Split temporal**: las semanas únicas se ordenan y se cortan al 80%; nunca
+  un `train_test_split` aleatorio.
+- Modelos: `LinearRegression` y `Ridge(alpha=1.0)` (con `StandardScaler`).
+- Baselines: `naive_last_value` (`lag_1_week`) y `naive_mean` (media de train por
+  especialidad, media global como fallback).
+- Métricas: MAE, RMSE, R2.
+- `speciality_slug` se codifica one-hot; las columnas no vistas en test se
+  rellenan con 0.
+- Si un CSV externo no trae columnas lag, el pipeline las recalcula desde `y`
+  con `shift` (solo pasado).
+
+### 3. Recomendación de datos
+
+Con ~2.500 citas en ~180 días (~26 semanas), la serie semanal por especialidad
+puede quedar por debajo de 30 puntos y ser muy dispersa. La agregación semanal
+es preferible a la diaria, pero para conclusiones honestas hace falta más
+volumen:
+
+- **Synthea** — https://github.com/synthetichealth/synthea — generar una
+  población mayor y agregar `encounters.csv` por `ENCOUNTERCLASS`/`DESCRIPTION`
+  y semana. El sample local en `ml/data/synthea/` tiene ~5k encuentros.
+- **NHS Open Data / OpenPrescribing** — https://openprescribing.net/ —
+  actividad asistencial agregada por organización y periodo.
+- **data.gov / Kaggle** — buscar "hospital appointments demand" o
+  "outpatient appointments".
+- **Kaggle "Medical Appointment No Shows"** — solo referencia de estructura; su
+  target es no-show, no demanda. No se usa aquí.
+
+Este track **no** forma parte del clasificador de no-show.
+
 ## Benchmark (v0.1.0)
 
 pipeline/04_benchmark.py compara ocho clasificadores sobre **el mismo**
