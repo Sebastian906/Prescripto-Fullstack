@@ -112,7 +112,17 @@ function parseSlotDate(slotDate: string): number | null {
     .map(Number);
   if (!day || !month || !year) return null;
   const ms = Date.UTC(year, month - 1, day);
-  return Number.isFinite(ms) ? ms : null;
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  // Date.UTC normaliza 31/02 a marzo: exige que la fecha se mantenga.
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return ms;
 }
 
 function weekStartMs(ms: number): number {
@@ -126,8 +136,14 @@ function isoDate(ms: number): string {
 
 function weekOfYear(ms: number): number {
   const date = new Date(ms);
-  const start = Date.UTC(date.getUTCFullYear(), 0, 1);
-  return Math.floor((ms - start) / (7 * DAY_MS)) + 1;
+  // ISO 8601: el jueves de la semana decide el año de la semana.
+  const thursday = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
+  const day = thursday.getUTCDay() || 7; // lunes=1 … domingo=7
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  return Math.ceil(((thursday.getTime() - yearStart) / DAY_MS + 1) / 7);
 }
 
 function monthOf(ms: number): number {
@@ -157,10 +173,13 @@ function gitCommit(): string | null {
   }
 }
 
+interface SpecialityLookup {
+  byDoctor: Map<string, string>;
+  resolve: (raw: string) => string;
+}
+
 // doctors.speciality es texto libre; se intenta name -> slug y, si falla, slugify.
-async function loadSpecialityByDoctor(
-  db: mongo.Db,
-): Promise<Map<string, string>> {
+async function loadSpecialityLookup(db: mongo.Db): Promise<SpecialityLookup> {
   const doctors = (await db
     .collection('doctors')
     .find({}, { projection: { _id: 1, speciality: 1 } })
@@ -179,16 +198,21 @@ async function loadSpecialityByDoctor(
     if (slug) slugSet.add(slug);
   }
 
+  const resolve = (raw: string): string => {
+    const value = raw.trim();
+    if (!value) return 'unknown';
+    return (
+      nameToSlug.get(value.toLowerCase()) ??
+      (slugSet.has(value) ? value : slugify(value))
+    );
+  };
+
   const byDoctor = new Map<string, string>();
   for (const doctor of doctors) {
-    const raw = String(doctor.speciality ?? '').trim();
-    if (!raw) continue;
-    const slug =
-      nameToSlug.get(raw.toLowerCase()) ??
-      (slugSet.has(raw) ? raw : slugify(raw));
-    byDoctor.set(String(doctor._id), slug);
+    const slug = resolve(String(doctor.speciality ?? ''));
+    if (slug !== 'unknown') byDoctor.set(String(doctor._id), slug);
   }
-  return byDoctor;
+  return { byDoctor, resolve };
 }
 
 interface BuildResult {
@@ -203,7 +227,7 @@ interface BuildResult {
 function buildDemandRows(
   docs: RawDemandAppointment[],
   granted: Set<string>,
-  specialityByDoctor: Map<string, string>,
+  specialityLookup: SpecialityLookup,
   includeSynthetic: boolean,
 ): BuildResult {
   let dropped = 0;
@@ -235,8 +259,8 @@ function buildDemandRows(
 
     const docId = String(doc.docId);
     const speciality =
-      specialityByDoctor.get(docId) ??
-      slugify(String(doc.docData?.speciality ?? ''));
+      specialityLookup.byDoctor.get(docId) ??
+      specialityLookup.resolve(String(doc.docData?.speciality ?? ''));
     if (speciality === 'unknown') {
       dropped += 1;
       continue;
@@ -330,7 +354,7 @@ async function main(): Promise<void> {
     .collection('appointments')
     .find({}, { projection: PROJECTION })
     .toArray()) as unknown as RawDemandAppointment[];
-  const specialityByDoctor = await loadSpecialityByDoctor(db);
+  const specialityLookup = await loadSpecialityLookup(db);
 
   const eligible = docs.filter((doc) => includeSynthetic || !doc.isSynthetic);
   if (eligible.length === 0) {
@@ -358,7 +382,7 @@ async function main(): Promise<void> {
   const result = buildDemandRows(
     docs,
     granted,
-    specialityByDoctor,
+    specialityLookup,
     includeSynthetic,
   );
   if (result.rows.length === 0) {

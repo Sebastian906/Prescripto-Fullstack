@@ -73,6 +73,25 @@ class DemandRegressionTest(unittest.TestCase):
             ).all()
         )
 
+    def test_duplicate_keys_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp) / "demand.csv"
+            frame = weekly_fixture(weeks=6)
+            duplicated = pd.concat(
+                [frame, frame.iloc[[0]]], ignore_index=True
+            )
+            duplicated.to_csv(dataset, index=False)
+            with self.assertRaises(ValueError):
+                demand.load_dataset(dataset)
+
+    def test_missing_week_rejected(self) -> None:
+        frame = weekly_fixture(weeks=6)
+        gap = (frame["speciality_slug"] == "cardiology") & (
+            frame["week_start"] == pd.Timestamp("2025-01-20")
+        )
+        with self.assertRaises(ValueError):
+            demand.add_lag_features(frame.loc[~gap].reset_index(drop=True))
+
     def test_metrics_computed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

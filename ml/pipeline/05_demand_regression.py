@@ -80,9 +80,41 @@ def load_dataset(path: Path) -> pd.DataFrame:
     frame[TARGET] = pd.to_numeric(frame[TARGET], errors="coerce")
     if frame[TARGET].isna().any():
         raise ValueError("y contiene valores no numéricos")
-    return frame.sort_values(["speciality_slug", "week_start"]).reset_index(
+    frame = frame.sort_values(["speciality_slug", "week_start"]).reset_index(
         drop=True
     )
+    duplicated = frame.duplicated(
+        subset=["speciality_slug", "week_start"], keep=False
+    )
+    if duplicated.any():
+        sample = (
+            frame.loc[duplicated, ["speciality_slug", "week_start"]]
+            .head(5)
+            .to_dict("records")
+        )
+        raise ValueError(
+            f"claves duplicadas (speciality_slug, week_start): {sample}"
+        )
+    return frame
+
+
+def assert_weekly_rows(frame: pd.DataFrame) -> None:
+    """Rechaza huecos: shift(1) solo es "semana anterior" si son consecutivas."""
+    for speciality, group in frame.groupby("speciality_slug", sort=False):
+        weeks = group["week_start"].drop_duplicates().sort_values()
+        gaps = weeks.diff().dropna()
+        bad = gaps[gaps != pd.Timedelta(weeks=1)]
+        if bad.empty:
+            continue
+        previous = weeks.shift(1)
+        examples = [
+            (previous.loc[index].date(), weeks.loc[index].date())
+            for index in bad.index[:5]
+        ]
+        raise ValueError(
+            f"semanas no consecutivas en {speciality!r}: {examples}. "
+            "Genera una rejilla semanal continua (sin huecos) por especialidad."
+        )
 
 
 def add_lag_features(frame: pd.DataFrame) -> pd.DataFrame:
@@ -92,6 +124,7 @@ def add_lag_features(frame: pd.DataFrame) -> pd.DataFrame:
         .reset_index(drop=True)
         .copy()
     )
+    assert_weekly_rows(out)
     grouped = out.groupby("speciality_slug", sort=False)[TARGET]
     out["lag_1_week"] = grouped.shift(1)
     out["lag_2_week"] = grouped.shift(2)
