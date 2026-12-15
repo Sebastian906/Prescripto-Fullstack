@@ -120,21 +120,42 @@ no un fallo duro.
 ```bash
 cd backend
 
-# 1. Los gates deben estar verdes antes de cualquier conclusión.
+# 1. Generar el reporte de gates. G1-G4 se miden aquí; G5 siempre sale
+#    DESCONOCIDO porque este script no puede ejecutar pnpm. Mantén G5 en el
+#    reporte: un G5 desconocido bloquea el gate de segmentación.
 pnpm ml:gates --json > ../ml/gates.json
 
-# 2. Construir el archivo de features (por defecto: ../ml/registry/segmentation-features-v0.2.0.jsonl)
-# PowerShell: $env:ML_SEGMENTATION_DRIVER="on"
+# 2. Verificación de tooling + atestación. Ejecuta los checks que nombra G5 y
+#    registra la evidencia en la fila G5 del mismo reporte (status "PASA" y
+#    el comando/run de CI). Un reporte generado por CI con evidencia G5
+#    verificada también es válido. No elimines G5 ni saltes el gate.
+pnpm lint
+pnpm exec eslint "scripts/segmentation-aggregate.ts"
+pnpm exec prettier --check "scripts/segmentation-aggregate.ts"
+pnpm test
+pnpm build
+# Edita ../ml/gates.json: G5 -> { "id": "G5", "status": "PASA",
+#   "evidence": "lint+test+build: <run-id>" }
+
+# 3. Construir el archivo de features solo cuando G5 sea PASA en el reporte.
+#    Por defecto: ../ml/registry/segmentation-features-v0.2.0.jsonl
+#    PowerShell: $env:ML_SEGMENTATION_DRIVER="on"
 ML_SEGMENTATION_DRIVER=on pnpm ml:segments:aggregate -- \
   --gates ../ml/gates.json --version v0.2.0
 
 cd ../ml
 
-# 3. Clusterizar (requiere un manifest gated con source=mongo)
+# 4. Clusterizar (requiere un manifest gated con source=mongo)
 python pipeline/segmentation/segment.py \
   --dataset registry/segmentation-features-v0.2.0.jsonl \
   --version v0.2.0
 ```
+
+`check-ml-gates.ts` siempre emite `G5 = DESCONOCIDO`; es intencional. El
+agregador sigue exigiendo que todos los gates requeridos estén en `PASA`, así
+que el reporte debe llevar una atestación G5 verificada (manual tras los checks,
+o de CI) antes de generar features. Eliminar G5 o relajar el gate no está
+soportado.
 
 `--smoke` corre todo el pipeline sobre un fixture. Exige `--out` fuera de
 `registry/` y siempre escribe `conclusive: false`:

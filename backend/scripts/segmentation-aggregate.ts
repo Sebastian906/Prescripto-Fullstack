@@ -160,13 +160,13 @@ async function main(): Promise<void> {
       speciality: specialityOf(doc, specialities),
     });
 
+    const resolvedAt = resolvedAtMs(input);
+    // Un desenlace con timestamp futuro todavía no es historial. El drain lo
+    // incorpora cuando su resolvedAt cae antes del cutoff de la fila.
+    if (resolvedAt > now) continue;
     const outcome = outcomeOf(input, now);
     if (outcome !== null) {
-      pending.push({
-        userId,
-        resolvedAt: resolvedAtMs(input),
-        outcome,
-      });
+      pending.push({ userId, resolvedAt, outcome });
     }
   }
 

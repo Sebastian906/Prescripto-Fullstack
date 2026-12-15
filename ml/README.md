@@ -118,21 +118,41 @@ zero rows; an empty band is a data-quality signal, not a hard failure.
 ```bash
 cd backend
 
-# 1. Gates must be green before any conclusion.
+# 1. Generate the gate report. G1-G4 are measured here; G5 is always
+#    DESCONOCIDO because this script cannot run pnpm. Keep G5 in the report:
+#    an unknown G5 blocks the segmentation gate.
 pnpm ml:gates --json > ../ml/gates.json
 
-# 2. Build the feature file (default: ../ml/registry/segmentation-features-v0.2.0.jsonl)
-# PowerShell: $env:ML_SEGMENTATION_DRIVER="on"
+# 2. Tooling verification + attestation. Run the checks named by G5, then
+#    record the evidence in the G5 row of the same report (status "PASA" and
+#    the command/CI run). A CI-generated report with verified G5 evidence is
+#    also valid. Do not remove G5 or bypass the gate.
+pnpm lint
+pnpm exec eslint "scripts/segmentation-aggregate.ts"
+pnpm exec prettier --check "scripts/segmentation-aggregate.ts"
+pnpm test
+pnpm build
+# Edit ../ml/gates.json: G5 -> { "id": "G5", "status": "PASA",
+#   "evidence": "lint+test+build: <run-id>" }
+
+# 3. Build the feature file only after G5 is PASA in the report.
+#    Default: ../ml/registry/segmentation-features-v0.2.0.jsonl
+#    PowerShell: $env:ML_SEGMENTATION_DRIVER="on"
 ML_SEGMENTATION_DRIVER=on pnpm ml:segments:aggregate -- \
   --gates ../ml/gates.json --version v0.2.0
 
 cd ../ml
 
-# 3. Cluster (requires a gated manifest with source=mongo)
+# 4. Cluster (requires a gated manifest with source=mongo)
 python pipeline/segmentation/segment.py \
   --dataset registry/segmentation-features-v0.2.0.jsonl \
   --version v0.2.0
 ```
+
+`check-ml-gates.ts` always emits `G5 = DESCONOCIDO`; that is intentional. The
+aggregate still requires every required gate to be `PASA`, so the report must
+carry a verified G5 attestation (manual after the checks, or from CI) before
+feature generation. Removing G5 or relaxing the gate is not supported.
 
 `--smoke` runs the whole pipeline on a fixture. It requires `--out` outside
 `registry/` and always writes `conclusive: false`:
