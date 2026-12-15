@@ -5,8 +5,18 @@ import mongoose, { mongo } from 'mongoose';
 import { mongoUri, parseArgs, sha256Hex } from '../src/ml-serving/cli';
 import { loadGrantedMlConsentUserIds } from '../src/ml-serving/consent-gate';
 import {
+  DEFAULT_HORIZON_HOURS,
+  emptyHistory,
+  historyFeatures,
   leadTimeDays,
+  observe,
+  outcomeOf,
+  predictionCutoff,
+  resolvedAtMs,
   timeBand,
+  weekdayOf,
+  type HistoryState,
+  type ResolvedOutcome,
 } from '../src/ml-serving/features/feature-engineering';
 import {
   parseGatesReport,
@@ -14,20 +24,36 @@ import {
 } from '../src/ml/segmentation/gate';
 import { slotDateTime } from '../src/shared/utils/slot-generator.util';
 
-const PROJECTION = {
+const PROJECTION: Record<string, 1> = {
   userId: 1,
   slotDate: 1,
   slotTime: 1,
   date: 1,
-  docData: 1,
-} as const;
+  cancelled: 1,
+  cancelledAt: 1,
+  isCompleted: 1,
+  'docData.speciality': 1,
+};
 
 interface RawRow {
   userId?: string;
   slotDate?: string;
   slotTime?: string;
   date?: number;
+  cancelled?: boolean;
+  cancelledAt?: number | null;
+  isCompleted?: boolean;
   docData?: { speciality?: unknown };
+}
+
+interface SegmentationRow {
+  timeBand: string;
+  weekday: number;
+  leadTimeDays: number;
+  priorCount: number;
+  priorCancelRate: number;
+  priorNoShowRate: number;
+  speciality: string;
 }
 
 // Solo nombres del catálogo `specialities`; cualquier texto libre cae a unknown.
@@ -55,7 +81,7 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  const version = args.get('--version') ?? 'v0.1.0';
+  const version = args.get('--version') ?? 'v0.2.0';
   const out = resolve(
     process.cwd(),
     args.get('--out') ??
@@ -72,7 +98,10 @@ async function main(): Promise<void> {
         .find({}, { projection: { name: 1 } })
         .toArray()
     )
-      .map((doc) => String((doc as { name?: unknown }).name ?? '').trim())
+      .map((doc) => {
+        const name = (doc as { name?: unknown }).name;
+        return typeof name === 'string' ? name.trim() : '';
+      })
       .filter((name) => name.length > 0),
   );
   const docs = (await db
@@ -80,24 +109,65 @@ async function main(): Promise<void> {
     .find({ isSynthetic: { $ne: true } }, { projection: PROJECTION })
     .toArray()) as unknown as RawRow[];
 
-  const rows: Array<{
-    timeBand: string;
-    leadTimeDays: number;
-    speciality: string;
+  const ordered = docs
+    .map((doc) => ({
+      doc,
+      scheduledAt: slotDateTime(String(doc.slotDate), String(doc.slotTime)),
+    }))
+    .filter((item) => !Number.isNaN(item.scheduledAt.getTime()))
+    .filter((item) => granted.has(String(item.doc.userId ?? '')))
+    .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime());
+
+  const now = Date.now();
+  const history = new Map<string, HistoryState>();
+  const pending: Array<{
+    userId: string;
+    resolvedAt: number;
+    outcome: ResolvedOutcome;
   }> = [];
-  for (const doc of docs) {
+  const rows: SegmentationRow[] = [];
+
+  // Un desenlace solo entra al historial si ya se conocía en el corte de la
+  // cita que se puntúa (slot - horizonte). Nunca se ve a sí misma.
+  const drain = (cutoff: number): void => {
+    for (let index = pending.length - 1; index >= 0; index -= 1) {
+      const item = pending[index];
+      if (item.resolvedAt > cutoff) continue;
+      const state = history.get(item.userId) ?? emptyHistory();
+      observe(state, item.outcome);
+      history.set(item.userId, state);
+      pending.splice(index, 1);
+    }
+  };
+
+  for (const { doc, scheduledAt } of ordered) {
     const userId = String(doc.userId ?? '');
-    if (!granted.has(userId)) continue;
-    const scheduledAt = slotDateTime(
-      String(doc.slotDate),
-      String(doc.slotTime),
-    );
-    if (Number.isNaN(scheduledAt.getTime())) continue;
+    const input = {
+      cancelled: Boolean(doc.cancelled),
+      cancelledAt: doc.cancelledAt ?? null,
+      isCompleted: Boolean(doc.isCompleted),
+      scheduledAt,
+    };
+
+    drain(predictionCutoff(scheduledAt));
+
+    const state = history.get(userId) ?? emptyHistory();
     rows.push({
       timeBand: timeBand(scheduledAt),
+      weekday: weekdayOf(scheduledAt),
       leadTimeDays: leadTimeDays(Number(doc.date), scheduledAt),
+      ...historyFeatures(state),
       speciality: specialityOf(doc, specialities),
     });
+
+    const outcome = outcomeOf(input, now);
+    if (outcome !== null) {
+      pending.push({
+        userId,
+        resolvedAt: resolvedAtMs(input),
+        outcome,
+      });
+    }
   }
 
   if (rows.length === 0) {
@@ -118,8 +188,19 @@ async function main(): Promise<void> {
     source: 'mongo',
     gatesPassed: true,
     consentFilter: true,
+    features: [
+      'timeBand',
+      'weekday',
+      'leadTimeDays',
+      'priorCount',
+      'priorCancelRate',
+      'priorNoShowRate',
+      'speciality',
+    ],
+    historyCutoffHours: DEFAULT_HORIZON_HOURS,
     notes: [
-      'features: timeBand + leadTimeDays + speciality; sin identificadores',
+      'features: timeBand + weekday + leadTimeDays + prior bands + speciality; sin identificadores',
+      `prior* leakage-safe: solo desenlaces resueltos antes de slot-${DEFAULT_HORIZON_HOURS}h`,
       'solo citas reales con consentimiento ml_training',
     ],
   };
