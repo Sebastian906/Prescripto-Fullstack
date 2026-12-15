@@ -64,6 +64,141 @@ python pipeline/check_artifact.py registry/model-v0.1.0.json registry/golden.jso
 python pipeline/04_benchmark.py --dataset registry/dataset-v0.1.0.jsonl --version v0.1.0
 ```
 
+## Track de segmentación (K-Means offline)
+
+`pipeline/segmentation/segment.py` agrupa **perfiles de cita previos a la
+reserva**. Es offline y gated: solo lee un archivo de features producido por
+`backend/scripts/segmentation-aggregate.ts` cuando `pnpm ml:gates` está verde y
+`ML_SEGMENTATION_DRIVER=on`. El gate F-04 vive en
+`backend/src/ml/segmentation/gate.ts` y no cambia.
+
+### Features y encoding
+
+| Feature | Encoding | Notas |
+| --- | --- | --- |
+| `timeBand` | one-hot (4) | morning/afternoon/evening/night |
+| `weekday` | one-hot (7) | domingo=0, igual que `Date.getDay()` |
+| `leadTimeDays` | binned + one-hot (6) | 0-1, 2-3, 4-7, 8-14, 15-30, 31+ días |
+| `priorCount` | binned + one-hot (6) | 0, 1, 2-3, 4-7, 8-15, 16+ |
+| `priorCancelRate` | binned + one-hot (5) | 0, 1-25%, 26-50%, 51-75%, 76-100% |
+| `priorNoShowRate` | binned + one-hot (5) | mismos bordes que `priorCancelRate` |
+| `speciality` | one-hot top-12 + `other` | allowlist del catálogo aplicada por el agregador |
+
+La matriz resultante tiene 46 dimensiones con las 12 especialidades por defecto
+(4 + 6 + 7 + 6 + 5 + 5 + 13).
+
+**¿Por qué one-hot para `weekday`?** Es consistente con los demás bloques
+categóricos, mantiene perfiles legibles ("sábado mañana cardiología") y no impone
+una escala circular arbitraria a K-Means. Se consideró `sin/cos` (2 dims); es más
+compacto, pero hace los perfiles más difíciles de explicar y no cambia la
+geometría de distancias lo suficiente para justificar la indirección. Con el
+volumen que exige el gate (>= 2000 filas), 7 dimensiones extra no son un
+problema.
+
+**¿Por qué bins fijos para el historial?** Los bordes fijos producen perfiles
+estables y comparables entre corridas. Se consideraron bins por quantiles, pero
+se mueven con los datos, hacen incomparables dos artefactos y pueden fusionar
+pacientes raros de alto riesgo en la misma banda. Las tasas se recortan a
+`[0, 1]`; un denominador cero (sin historial) es `0`, nunca `NaN`.
+
+**Historial sin fuga.** `priorCount`, `priorCancelRate` y `priorNoShowRate` solo
+cuentan desenlaces ya conocidos en el corte de predicción
+(`scheduledAt - 48h`). Un desenlace entra al historial después de resolverse, así
+que una fila nunca se ve a sí misma ni a una cita futura. El agregador proyecta
+solo `docData.speciality`, nunca el snapshot completo. El archivo de features no
+contiene `label`, `patientKey` ni `appointmentId`; la salida de Python tampoco.
+
+**Perfiles de cluster.** Cada segmento incluye distribuciones de `weekday`,
+`priorCount`, `priorCancelRate` y `priorNoShowRate`. `candidateNames` combina el
+weekday dominante, la banda horaria, la especialidad, la banda de lead y la banda
+de `priorCount`. `featureCoverage` reporta conteos por banda y `emptyBands` lista
+cualquier banda con cero filas; una banda vacía es una señal de calidad de datos,
+no un fallo duro.
+
+### Ejecución
+
+```bash
+cd backend
+
+# 1. Generar el reporte de gates. G1-G4 se miden aquí; G5 siempre sale
+#    DESCONOCIDO porque este script no puede ejecutar pnpm. Mantén G5 en el
+#    reporte: un G5 desconocido bloquea el gate de segmentación.
+pnpm ml:gates --json > ../ml/gates.json
+
+# 2. Verificación de tooling + atestación. Ejecuta los checks que nombra G5 y
+#    registra la evidencia en la fila G5 del mismo reporte (status "PASA" y
+#    el comando/run de CI). Un reporte generado por CI con evidencia G5
+#    verificada también es válido. No elimines G5 ni saltes el gate.
+pnpm lint
+pnpm exec eslint "scripts/segmentation-aggregate.ts"
+pnpm exec prettier --check "scripts/segmentation-aggregate.ts"
+pnpm test
+pnpm build
+# Edita ../ml/gates.json: G5 -> { "id": "G5", "status": "PASA",
+#   "evidence": "lint+test+build: <run-id>" }
+
+# 3. Construir el archivo de features solo cuando G5 sea PASA en el reporte.
+#    Por defecto: ../ml/registry/segmentation-features-v0.2.0.jsonl
+#    PowerShell: $env:ML_SEGMENTATION_DRIVER="on"
+ML_SEGMENTATION_DRIVER=on pnpm ml:segments:aggregate -- \
+  --gates ../ml/gates.json --version v0.2.0
+
+cd ../ml
+
+# 4. Clusterizar (requiere un manifest gated con source=mongo)
+python pipeline/segmentation/segment.py \
+  --dataset registry/segmentation-features-v0.2.0.jsonl \
+  --version v0.2.0
+```
+
+`check-ml-gates.ts` siempre emite `G5 = DESCONOCIDO`; es intencional. El
+agregador sigue exigiendo que todos los gates requeridos estén en `PASA`, así
+que el reporte debe llevar una atestación G5 verificada (manual tras los checks,
+o de CI) antes de generar features. Eliminar G5 o relajar el gate no está
+soportado.
+
+`--smoke` corre todo el pipeline sobre un fixture. Exige `--out` fuera de
+`registry/` y siempre escribe `conclusive: false`:
+
+```bash
+cd ml
+python pipeline/segmentation/segment.py \
+  --dataset /tmp/segmentation-ci.jsonl \
+  --out /tmp/segmentation-ci.json \
+  --smoke
+```
+
+El dataset necesita un `<stem>.manifest.json` hermano con `sha256` y
+`gatesPassed`/`source`. Tests:
+
+```bash
+cd ml
+python -m unittest discover -s tests -v
+```
+
+### Suficiencia de datos y datasets locales
+
+- El fixture de CI tiene 180 filas: suficiente para ejercitar el método, no para
+  concluir.
+- El agregador excluye `isSynthetic=true` y los gates F-04 miden solo citas
+  reales (`G1 >= 2000`). El seed sintético de 2.500 es matemáticamente
+  suficiente para `K <= 8` (~312 filas/cluster), pero **no es admisible**: no
+  puede hacer pasar G1/G2/G3 ni producir `conclusive: true`.
+- Con 2.000 citas reales consentidas y 46 dimensiones, `K <= 8` da ~250
+  filas/cluster, por encima de la heurística de 50. Si `emptyBands` no está
+  vacío, recolecta más historial o fusiona bandas raras en un follow-up.
+- **Datos externos ya locales (no usados por CI, nunca concluyentes):**
+  - `data/KaggleV2-May-2016.csv` (110.527 filas, CC BY-SA 4.0) permite derivar
+    `weekday`, `leadTimeDays`, `priorCount` y `priorNoShowRate` por `PatientId`.
+    No permite derivar `timeBand` (sin hora del turno) ni `priorCancelRate` (sin
+    timestamp de cancelación); `speciality` no existe y queda como `unknown`.
+    Ver `data/README-ES.md` para el mapeo exacto.
+  - `data/synthea/` (~5k encuentros, Apache-2.0, 100% sintético) no tiene label
+    de no-show, así que no puede derivar `priorCancelRate`/`priorNoShowRate`.
+    Sirve para volumen/forma.
+  - Ambos son externos/sintéticos: nunca cuentan para F-04 y nunca producen un
+    artefacto concluyente `source=mongo`. No los copies a `registry/`.
+
 ## Track de regresión de demanda / lead-time (separado del no-show)
 
 Este track predice el **número de citas semanales por especialidad**. **No** es
@@ -194,7 +329,7 @@ Veredicto: **mantener Logistic**. Esta corrida valida el pipeline, no la
 hipótesis. Repetir con >= 2000 citas reales y gates verdes antes de tratar las
 cifras como evidencia. No se abre issue de serving.
 
-conclusive: solo es true con source == "mongo" y consentimiento
+**Conclusivo.** Solo es true con source == "mongo" y consentimiento
 
 >= 95 % (y sin --smoke). Un dataset sintético o externo produce un reporte
  completo pero marcado conclusive: false y gatesGreen: false; sus cifras son

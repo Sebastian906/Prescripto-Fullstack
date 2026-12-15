@@ -64,6 +64,138 @@ python pipeline/check_artifact.py registry/model-v0.1.0.json registry/golden.jso
 python pipeline/04_benchmark.py --dataset registry/dataset-v0.1.0.jsonl --version v0.1.0
 ```
 
+## Segmentation track (offline K-Means)
+
+`pipeline/segmentation/segment.py` clusters **pre-booking appointment profiles**.
+It is offline and gated: it only reads a feature file produced by
+`backend/scripts/segmentation-aggregate.ts` after `pnpm ml:gates` is green and
+`ML_SEGMENTATION_DRIVER=on`. The F-04 gate lives in
+`backend/src/ml/segmentation/gate.ts` and is unchanged.
+
+### Features and encoding
+
+| Feature | Encoding | Notes |
+| --- | --- | --- |
+| `timeBand` | one-hot (4) | morning/afternoon/evening/night |
+| `weekday` | one-hot (7) | Sunday=0, matching `Date.getDay()` |
+| `leadTimeDays` | binned + one-hot (6) | 0-1, 2-3, 4-7, 8-14, 15-30, 31+ days |
+| `priorCount` | binned + one-hot (6) | 0, 1, 2-3, 4-7, 8-15, 16+ |
+| `priorCancelRate` | binned + one-hot (5) | 0, 1-25%, 26-50%, 51-75%, 76-100% |
+| `priorNoShowRate` | binned + one-hot (5) | same edges as `priorCancelRate` |
+| `speciality` | one-hot top-12 + `other` | catalog allowlist applied by the aggregate |
+
+The resulting matrix has 46 dimensions with the default 12 specialities
+(4 + 6 + 7 + 6 + 5 + 5 + 13).
+
+**Why one-hot for `weekday`?** It matches the other categorical blocks, keeps
+profiles readable ("Saturday morning cardiology"), and does not impose an
+arbitrary circular scale on K-Means. Cyclic `sin/cos` (2 dims) was considered;
+it is more compact but makes cluster profiles harder to explain and does not
+change the distance geometry enough to justify the extra indirection. At the
+gate's >= 2000 rows, 7 extra dimensions are not a volume problem.
+
+**Why fixed bins for the history features?** Fixed edges produce stable,
+comparable profiles across runs. Quantile bins were considered, but they move
+with the data, make two artifacts incomparable, and can merge rare high-risk
+patients into the same band. Rates are clipped to `[0, 1]`; a zero denominator
+(no prior history) is `0`, not `NaN`.
+
+**Leakage-safe history.** `priorCount`, `priorCancelRate` and
+`priorNoShowRate` only count outcomes already known at the prediction cutoff
+(`scheduledAt - 48h`). An outcome enters the history after it is resolved, so a
+row never sees itself or a future appointment. The aggregate projects only
+`docData.speciality`, never the full snapshot. The feature file contains no
+`label`, `patientKey` or `appointmentId`; the Python output contains none either.
+
+**Cluster profiles.** Each segment includes `weekday`, `priorCount`,
+`priorCancelRate` and `priorNoShowRate` distributions. `candidateNames` combines
+the dominant weekday, time band, speciality, lead band and prior-count band.
+`featureCoverage` reports counts per band and `emptyBands` lists any band with
+zero rows; an empty band is a data-quality signal, not a hard failure.
+
+### Run
+
+```bash
+cd backend
+
+# 1. Generate the gate report. G1-G4 are measured here; G5 is always
+#    DESCONOCIDO because this script cannot run pnpm. Keep G5 in the report:
+#    an unknown G5 blocks the segmentation gate.
+pnpm ml:gates --json > ../ml/gates.json
+
+# 2. Tooling verification + attestation. Run the checks named by G5, then
+#    record the evidence in the G5 row of the same report (status "PASA" and
+#    the command/CI run). A CI-generated report with verified G5 evidence is
+#    also valid. Do not remove G5 or bypass the gate.
+pnpm lint
+pnpm exec eslint "scripts/segmentation-aggregate.ts"
+pnpm exec prettier --check "scripts/segmentation-aggregate.ts"
+pnpm test
+pnpm build
+# Edit ../ml/gates.json: G5 -> { "id": "G5", "status": "PASA",
+#   "evidence": "lint+test+build: <run-id>" }
+
+# 3. Build the feature file only after G5 is PASA in the report.
+#    Default: ../ml/registry/segmentation-features-v0.2.0.jsonl
+#    PowerShell: $env:ML_SEGMENTATION_DRIVER="on"
+ML_SEGMENTATION_DRIVER=on pnpm ml:segments:aggregate -- \
+  --gates ../ml/gates.json --version v0.2.0
+
+cd ../ml
+
+# 4. Cluster (requires a gated manifest with source=mongo)
+python pipeline/segmentation/segment.py \
+  --dataset registry/segmentation-features-v0.2.0.jsonl \
+  --version v0.2.0
+```
+
+`check-ml-gates.ts` always emits `G5 = DESCONOCIDO`; that is intentional. The
+aggregate still requires every required gate to be `PASA`, so the report must
+carry a verified G5 attestation (manual after the checks, or from CI) before
+feature generation. Removing G5 or relaxing the gate is not supported.
+
+`--smoke` runs the whole pipeline on a fixture. It requires `--out` outside
+`registry/` and always writes `conclusive: false`:
+
+```bash
+cd ml
+python pipeline/segmentation/segment.py \
+  --dataset /tmp/segmentation-ci.jsonl \
+  --out /tmp/segmentation-ci.json \
+  --smoke
+```
+
+The dataset needs a sibling `<stem>.manifest.json` with `sha256` and
+`gatesPassed`/`source`. Tests:
+
+```bash
+cd ml
+python -m unittest discover -s tests -v
+```
+
+### Data sufficiency and the local datasets
+
+- The CI fixture is 180 rows: enough to exercise the method, not to conclude.
+- The aggregate excludes `isSynthetic=true` and the F-04 gates measure only
+  real appointments (`G1 >= 2000`). The 2,500 synthetic seed is mathematically
+  sufficient for `K <= 8` (~312 rows/cluster) but is **not admissible**: it
+  cannot make G1/G2/G3 pass or produce `conclusive: true`.
+- With 2,000 real consented appointments and 46 dimensions, `K <= 8` gives
+  ~250 rows/cluster, above the 50-row heuristic. If `emptyBands` is non-empty,
+  collect more history or merge rare bands in a follow-up.
+- **Already-local external data (not used by CI, never conclusive):**
+  - `data/KaggleV2-May-2016.csv` (110,527 rows, CC BY-SA 4.0) can derive
+    `weekday`, `leadTimeDays`, `priorCount` and `priorNoShowRate` per
+    `PatientId`. It cannot derive `timeBand` (no slot hour) or
+    `priorCancelRate` (no cancellation timestamp); `speciality` is absent and
+    becomes `unknown`. See `data/README.md` for the exact mapping.
+  - `data/synthea/` (~5k encounters, Apache-2.0, 100% synthetic) has no no-show
+    label, so it cannot derive `priorCancelRate`/`priorNoShowRate`. It is useful
+    for volume/shape only.
+  - Both are external/synthetic: they never count toward F-04 and can never
+    produce a `source=mongo` conclusive artifact. Do not copy them into
+    `registry/`.
+
 ## Demand / Lead-Time Regression Track (separate from no-show)
 
 This track predicts **weekly appointment count per speciality**. It is **not**
@@ -166,15 +298,15 @@ path, since the filename is not importable). No model is exported and no
 serving artifact is touched.
 
 - Models: logistic, knn, svm, decision_tree, random_forest,
-hist_gradient_boosting, gaussian_nb, dummy.
+  hist_gradient_boosting, gaussian_nb, dummy.
 - Split: patient-level 70/15/15 (group_masks), 5-fold StratifiedGroupKFold
-on train+validation, seed=42.
+  on train+validation, seed=42.
 - Final model: fit on train only; threshold (Youden) on validation only;
-holdout is scored once, so the threshold never uses a row the model trained on.
+  holdout is scored once, so the threshold never uses a row the model trained on.
 - Reported per model: AUC, PR-AUC, Brier, precision, recall, F1, confusion,
-CV mean/std, fit/predict seconds, class_weight, calibration method.
+  CV mean/std, fit/predict seconds, class_weight, calibration method.
 - Bootstrap: 1000 resamples by patient over the holdout, 95% CI of the AUC
-delta vs. logistic.
+  delta vs. logistic.
 - Privacy: the JSON contains aggregates only — no rows, no patient keys.
 
 Calibration: SVM uses Platt scaling (`CalibratedClassifierCV(sigmoid, ensemble=False)`); KNN and GaussianNB
