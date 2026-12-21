@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/bot"
+	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/llm"
+	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/rag"
 )
 
 type fixtureCase struct {
@@ -21,6 +25,7 @@ type fixtureCase struct {
 }
 
 type caseResult struct {
+	Mode       string `json:"mode,omitempty"`
 	Input      string `json:"input"`
 	WantIntent string `json:"wantIntent"`
 	Intent     string `json:"intent"`
@@ -40,11 +45,16 @@ func defaultFixturePath() string {
 func main() {
 	langFlag := flag.String("lang", "", "filter cases by language (en|es); empty runs all")
 	scriptFlag := flag.String("script", "", "fixture path (default testdata/intents.fixtures.json)")
-	jsonFlag := flag.Bool("json", false, "print results as a JSON array of {input,wantIntent,intent,text,pass}")
+	jsonFlag := flag.Bool("json", false, "print results as a JSON array of {mode,input,wantIntent,intent,text,pass}")
+	llmFlag := flag.String("llm", "off", "off|on; on also asserts every case degrades to the rules engine when the LLM fails")
 	flag.Parse()
 
 	if *langFlag != "" && *langFlag != "en" && *langFlag != "es" {
 		fmt.Fprintf(os.Stderr, "botcheck: invalid --lang %q (want en|es)\n", *langFlag)
+		os.Exit(2)
+	}
+	if *llmFlag != "off" && *llmFlag != "on" {
+		fmt.Fprintf(os.Stderr, "botcheck: invalid --llm %q (want off|on)\n", *llmFlag)
 		os.Exit(2)
 	}
 	path := *scriptFlag
@@ -68,23 +78,40 @@ func main() {
 
 	results := make([]caseResult, 0, len(cases))
 	failed := 0
-	for _, c := range cases {
-		if *langFlag != "" && c.Lang != *langFlag {
-			continue
-		}
-		resp := bot.NewEngine(c.Lang).Process(c.Input, c.State)
+	run := func(mode string, resp bot.Response, c fixtureCase) {
 		got := resp.Metadata.Intent
 		pass := got == c.WantIntent && (c.WantContains == "" || strings.Contains(resp.Text, c.WantContains))
+		if mode == "escalate" && c.WantIntent == string(bot.IntentFallback) && got == string(bot.IntentContactAdmin) {
+			pass = true
+		}
 		if !pass {
 			failed++
 		}
-		results = append(results, caseResult{
+		res := caseResult{
 			Input:      c.Input,
 			WantIntent: c.WantIntent,
 			Intent:     got,
 			Text:       resp.Text,
 			Pass:       pass,
-		})
+		}
+		if mode != "off" {
+			res.Mode = mode
+		}
+		results = append(results, res)
+	}
+	var modes []degradationMode
+	if *llmFlag == "on" {
+		modes = degradationModes()
+	}
+	for _, c := range cases {
+		if *langFlag != "" && c.Lang != *langFlag {
+			continue
+		}
+		engine := bot.NewEngine(c.Lang)
+		run("off", engine.Process(c.Input, c.State), c)
+		for _, m := range modes {
+			run(m.name, m.assistant.Answer(context.Background(), engine, c.Input, c.State), c)
+		}
 	}
 	if len(results) == 0 {
 		fmt.Fprintf(os.Stderr, "botcheck: no cases match --lang %q\n", *langFlag)
@@ -110,5 +137,35 @@ func main() {
 	}
 	if failed > 0 {
 		os.Exit(1)
+	}
+}
+
+type degradationMode struct {
+	name      string
+	assistant *bot.Assistant
+}
+
+type errAdapter struct{ err error }
+
+func (a errAdapter) Complete(context.Context, llm.Request) (llm.Response, error) {
+	return llm.Response{}, a.err
+}
+
+type textAdapter struct{ text string }
+
+func (a textAdapter) Complete(context.Context, llm.Request) (llm.Response, error) {
+	return llm.Response{Text: a.text}, nil
+}
+
+// degradationModes are the failure paths the rules engine must survive.
+// They reuse a tiny inline corpus so no network and no docs are required.
+func degradationModes() []degradationMode {
+	doc := "# Booking\nYou can book an appointment from the Doctors page.\n"
+	idx := rag.NewIndex(rag.NewCorpus(rag.Parse("user_manual", doc)))
+	return []degradationMode{
+		{"upstream_error", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: errAdapter{err: errors.New("upstream 503")}, TopK: 1}}},
+		{"cap_exceeded", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: errAdapter{err: llm.ErrCapExceeded}, TopK: 1}}},
+		{"uncited", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: textAdapter{text: "Book anytime."}, TopK: 1}}},
+		{"escalate", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: textAdapter{text: "ESCALATE"}, TopK: 1}}},
 	}
 }

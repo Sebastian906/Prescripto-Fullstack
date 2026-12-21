@@ -228,6 +228,7 @@ type Hub struct {
 	metrics  *Metrics
 	inflight atomic.Int64
 	process  func(inboundEvent)
+	assistant *bot.Assistant
 }
 
 func NewHub(repo *repository.Repo) *Hub {
@@ -245,6 +246,12 @@ func NewHub(repo *repository.Repo) *Hub {
 	}
 	h.process = h.handleInbound
 	return h
+}
+
+// SetAssistant installs the optional RAG-first pipeline. Call before
+// RunContext: handleInbound reads it from worker goroutines.
+func (h *Hub) SetAssistant(a *bot.Assistant) {
+	h.assistant = a
 }
 
 // AttachMetrics wires the gauge/counter to this hub. Call once in main
@@ -462,7 +469,12 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 		return
 	}
 
-	botResp := c.engine.Process(content, conv.BotState)
+	var botResp bot.Response
+	if h.assistant != nil {
+		botResp = h.assistant.Answer(ctx, c.engine, content, conv.BotState)
+	} else {
+		botResp = c.engine.Process(content, conv.BotState)
+	}
 
 	if botResp.NextState == "waiting_admin" {
 		_ = h.repo.UpdateStatus(ctx, c.conversationID, repository.StatusWaitingAdmin)

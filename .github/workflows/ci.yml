@@ -142,7 +142,7 @@ jobs:
       - run: go vet ./...
       # Unitarios sin infra externa. Si mongodb_test.go requiriera Mongo vivo,
       # este scope sigue verde y el e2e queda fuera de CI (<8min).
-      - run: go test ./internal/bot/... ./internal/auth/... ./internal/config/... ./internal/socket/... -count=1
+      - run: go test ./internal/bot/... ./internal/auth/... ./internal/config/... ./internal/socket/... ./internal/llm/... ./internal/rag/... -count=1
 
   ml:
     name: ml / unittest
@@ -179,4 +179,6 @@ jobs:
           cache: true
       - run: go run ./cmd/botcheck --json
       - run: go run ./cmd/botcheck --lang es --json
+      - run: go run ./cmd/botcheck --json --llm=on
+      - run: go run ./cmd/rageval --json
       - run: go test ./internal/bot/ -run TestGoldenIntents -count=1 -v

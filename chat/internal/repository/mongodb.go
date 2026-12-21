@@ -140,6 +140,12 @@ func (r *Repo) Disconnect(ctx context.Context) error {
 	return r.client.Disconnect(ctx)
 }
 
+// Collection exposes a handle on the same client/database for auxiliary
+// stores (e.g. llm_usage). Existing behavior is unchanged.
+func (r *Repo) Collection(name string) *mongo.Collection {
+	return r.client.Database(r.col.Database().Name()).Collection(name)
+}
+
 func (r *Repo) CreateConversation(ctx context.Context, userID string) (*Conversation, error) {
 	existing, err := r.findOpenByUser(ctx, userID)
 	if err == nil {
