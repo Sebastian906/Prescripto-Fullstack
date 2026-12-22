@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useContext } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useChat } from '../hooks/useChat'
 import { AppContext } from '../context/AppContext'
 import botIcon from '../assets/chat_bot_icon.svg'
@@ -177,6 +177,11 @@ const ChatWidget = () => {
                                                         <span className="text-indigo-400 mt-0.5 shrink-0">•</span>
                                                         <span>{children}</span>
                                                     </li>
+                                                ),
+                                                a: ({ href = '', children }) => (
+                                                    href.startsWith('/') && !href.startsWith('//')
+                                                        ? <Link to={href} className="font-medium text-indigo-600 underline hover:text-indigo-800">{children}</Link>
+                                                        : <span>{children}</span>
                                                 ),
                                             }}
                                         >

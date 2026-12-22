@@ -224,10 +224,11 @@ type Hub struct {
 	inbound           chan inboundEvent
 	repo              *repository.Repo
 	// Bounded pipeline (all unexported: public NewHub/Run signatures unchanged).
-	workers  []chan inboundEvent
-	metrics  *Metrics
-	inflight atomic.Int64
-	process  func(inboundEvent)
+	workers   []chan inboundEvent
+	metrics   *Metrics
+	inflight  atomic.Int64
+	process   func(inboundEvent)
+	assistant *bot.Assistant
 }
 
 func NewHub(repo *repository.Repo) *Hub {
@@ -245,6 +246,12 @@ func NewHub(repo *repository.Repo) *Hub {
 	}
 	h.process = h.handleInbound
 	return h
+}
+
+// SetAssistant installs the optional RAG-first pipeline. Call before
+// RunContext: handleInbound reads it from worker goroutines.
+func (h *Hub) SetAssistant(a *bot.Assistant) {
+	h.assistant = a
 }
 
 // AttachMetrics wires the gauge/counter to this hub. Call once in main
@@ -462,13 +469,37 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 		return
 	}
 
-	botResp := c.engine.Process(content, conv.BotState)
+	var botResp bot.Response
+	if h.assistant != nil && ctx.Err() == nil {
+		answerCtx, answerCancel := boundedAnswerContext(ctx, time.Second)
+		botResp = h.assistant.Answer(answerCtx, c.engine, content, conv.BotState)
+		answerCancel()
+	} else {
+		botResp = c.engine.Process(content, conv.BotState)
+	}
+
+	// Generation may consume the handler deadline. Persistence gets its own
+	// bounded context so a rules fallback can still be stored and broadcast.
+	persistCtx, persistCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer persistCancel()
+
+	// A model call can outlive an administrator action. Verify the bot still
+	// owns the conversation before committing state or a handoff; a backend
+	// CAS would make this atomic, but this closes the visible override window.
+	latest, err := h.repo.FindByID(persistCtx, c.conversationID)
+	if err != nil {
+		h.sendFailure(c)
+		return
+	}
+	if latest.Status != conv.Status {
+		return
+	}
 
 	if botResp.NextState == "waiting_admin" {
-		_ = h.repo.UpdateStatus(ctx, c.conversationID, repository.StatusWaitingAdmin)
-		_ = h.repo.UpdateBotState(ctx, c.conversationID, "waiting_admin")
+		_ = h.repo.UpdateStatus(persistCtx, c.conversationID, repository.StatusWaitingAdmin)
+		_ = h.repo.UpdateBotState(persistCtx, c.conversationID, "waiting_admin")
 	} else {
-		_ = h.repo.UpdateBotState(ctx, c.conversationID, botResp.NextState)
+		_ = h.repo.UpdateBotState(persistCtx, c.conversationID, botResp.NextState)
 	}
 
 	botMsg := repository.Message{
@@ -483,7 +514,7 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 		},
 		CreatedAt: time.Now(),
 	}
-	if err := h.repo.AppendMessage(ctx, c.conversationID, botMsg); err != nil {
+	if err := h.repo.AppendMessage(persistCtx, c.conversationID, botMsg); err != nil {
 		h.sendFailure(c)
 		return
 	}
@@ -498,6 +529,19 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 		Metadata:       convertMetadata(botResp.Metadata),
 		CreatedAt:      botMsg.CreatedAt,
 	})
+}
+
+func boundedAnswerContext(parent context.Context, reserve time.Duration) (context.Context, context.CancelFunc) {
+	budget := 2 * time.Second
+	if deadline, ok := parent.Deadline(); ok {
+		if remaining := time.Until(deadline) - reserve; remaining < budget {
+			budget = remaining
+		}
+	}
+	if budget < 100*time.Millisecond {
+		budget = 100 * time.Millisecond
+	}
+	return context.WithTimeout(parent, budget)
 }
 
 func (h *Hub) broadcast(conversationID string, msg OutboundMessage) {

@@ -33,6 +33,8 @@ Prescripto simplifies the process of finding qualified doctors and scheduling me
 
 ## Getting Started
 
+This section helps you set up your device and start using Prescripto.
+
 ### System Requirements
 
 - Modern web browser (Chrome, Firefox, Safari, or Edge)
@@ -52,6 +54,8 @@ Prescripto works best on:
 - Tablets and mobile browsers (optimized responsive design)
 
 ## User Types
+
+Prescripto has three user roles, each with its own permissions and features.
 
 ### Patient/Client
 The primary user of the system who:
@@ -78,6 +82,8 @@ System manager who:
 - Provides support through chat
 
 ## System Navigation
+
+This section explains the main menu and interface layout used across the platform.
 
 ### Main Menu
 
@@ -111,6 +117,8 @@ The main navigation typically includes:
 ![Patient Use Cases Diagram](./images/patient-case.svg)
 
 ## Registration and Authentication
+
+This section covers creating an account, signing in and keeping your profile up to date.
 
 ### Creating Your Account
 
@@ -195,6 +203,8 @@ Prescripto also supports quick registration using social media accounts:
 After making updates, click "Save Changes" or "Update Profile"
 
 ## Doctor Search and Browsing
+
+This section explains how to find, filter and compare doctors before booking.
 
 ### Accessing the Doctor Directory
 
@@ -290,6 +300,8 @@ When browsing the doctor list, you see:
 6. Choose the doctor that best fits your needs
 
 ## Booking an Appointment
+
+This section walks you through scheduling an appointment step by step.
 
 ### Starting the Booking Process
 
@@ -391,6 +403,8 @@ You receive an email containing:
 
 ## Managing Appointments
 
+This section explains how to view, track, reschedule or cancel your appointments.
+
 ### Accessing Your Appointments
 
 1. Click "My Appointments" in the main navigation
@@ -468,6 +482,8 @@ Click on any appointment to view:
 
 ## Chat Support
 
+This section describes the chat modes available and how the assistant and support team help you.
+
 ### Types of Chat Modes
 
 Prescripto offers two chat modes:
@@ -538,6 +554,8 @@ Prescripto offers two chat modes:
 - Allow time for responses
 
 ## Common Use Cases
+
+The following examples show how patients use Prescripto for common tasks.
 
 ### Use Case 1: Booking Your First Appointment
 
@@ -646,7 +664,11 @@ Prescripto offers two chat modes:
 
 ## Troubleshooting
 
+This section lists common problems and how to solve them.
+
 ### Common Issues and Solutions
+
+Find quick solutions to the most common issues users encounter on Prescripto.
 
 #### Issue: Forgot Password
 
@@ -735,6 +757,8 @@ Prescripto offers two chat modes:
 6. Contact support directly via email if unavailable
 
 ## FAQ
+
+Answers to frequently asked questions about accounts, doctors, payments and privacy.
 
 ### Account and Authentication
 
@@ -830,6 +854,8 @@ A: Prescripto stores only contact and appointment information, not medical recor
 ---
 
 ## Additional Resources
+
+Extra guidance and contact options if you need more help.
 
 ### Getting More Help
 
