@@ -75,14 +75,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, "botcheck: empty fixture")
 		os.Exit(1)
 	}
+	if err := noContextCheck(); err != nil {
+		fmt.Fprintf(os.Stderr, "botcheck: %v\n", err)
+		os.Exit(1)
+	}
 
 	results := make([]caseResult, 0, len(cases))
 	failed := 0
-	run := func(mode string, resp bot.Response, c fixtureCase) {
+	run := func(mode string, resp bot.Response, c fixtureCase, called, expectCall bool) {
 		got := resp.Metadata.Intent
 		pass := got == c.WantIntent && (c.WantContains == "" || strings.Contains(resp.Text, c.WantContains))
 		if mode == "escalate" && c.WantIntent == string(bot.IntentFallback) && got == string(bot.IntentContactAdmin) {
 			pass = true
+		}
+		if expectCall && !called {
+			pass = false
 		}
 		if !pass {
 			failed++
@@ -108,9 +115,12 @@ func main() {
 			continue
 		}
 		engine := bot.NewEngine(c.Lang)
-		run("off", engine.Process(c.Input, c.State), c)
+		run("off", engine.Process(c.Input, c.State), c, true, false)
 		for _, m := range modes {
-			run(m.name, m.assistant.Answer(context.Background(), engine, c.Input, c.State), c)
+			before := *m.calls
+			resp := m.assistant.Answer(context.Background(), engine, c.Input, c.State)
+			expectCall := c.WantIntent != string(bot.IntentContactAdmin)
+			run(m.name, resp, c, *m.calls > before, expectCall)
 		}
 	}
 	if len(results) == 0 {
@@ -143,6 +153,17 @@ func main() {
 type degradationMode struct {
 	name      string
 	assistant *bot.Assistant
+	calls     *int
+}
+
+type countingAdapter struct {
+	next  llm.Adapter
+	calls int
+}
+
+func (a *countingAdapter) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	a.calls++
+	return a.next.Complete(ctx, req)
 }
 
 type errAdapter struct{ err error }
@@ -154,18 +175,66 @@ func (a errAdapter) Complete(context.Context, llm.Request) (llm.Response, error)
 type textAdapter struct{ text string }
 
 func (a textAdapter) Complete(context.Context, llm.Request) (llm.Response, error) {
-	return llm.Response{Text: a.text}, nil
+	return llm.Response{Text: a.text, PromptTokens: 1, CompletionTokens: 1}, nil
 }
 
 // degradationModes are the failure paths the rules engine must survive.
-// They reuse a tiny inline corpus so no network and no docs are required.
+// They reuse a small inline corpus containing each fixture vocabulary token so
+// every case actually reaches the adapter; no network or docs are required.
 func degradationModes() []degradationMode {
-	doc := "# Booking\nYou can book an appointment from the Doctors page.\n"
+	doc := `# Booking
+You can book an appointment. How do i book? Como reservo una cita. Reserva.
+# Doctors
+Find doctors and medicos. Doctor profile and perfil. Tell me about the doctor experience.
+# Slots
+Check available slots and horarios.
+# Payments
+How much does it cost? Cuanto cuesta pagar con tarjeta. Payments with card.
+# Appointments
+Cancel my appointment. Quiero cancelar mi cita. View my appointments. Mis citas.
+# Support
+Talk to a human. Hablar con alguien. Contact admin and support.
+# General
+Hello and hola. Help and ayuda. Is it expensive here? Es muy caro, hay algo barato.
+# Errors
+There is an error it fails to load. Hay un problema con la pagina.
+# Misc
+asdfgh qwerty zzz
+`
 	idx := rag.NewIndex(rag.NewCorpus(rag.Parse("user_manual", doc)))
-	return []degradationMode{
-		{"upstream_error", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: errAdapter{err: errors.New("upstream 503")}, TopK: 1}}},
-		{"cap_exceeded", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: errAdapter{err: llm.ErrCapExceeded}, TopK: 1}}},
-		{"uncited", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: textAdapter{text: "Book anytime."}, TopK: 1}}},
-		{"escalate", &bot.Assistant{RAG: &rag.Answerer{Index: idx, LLM: textAdapter{text: "ESCALATE"}, TopK: 1}}},
+	mode := func(name string, next llm.Adapter) degradationMode {
+		counter := &countingAdapter{next: next}
+		return degradationMode{
+			name: name,
+			assistant: &bot.Assistant{RAG: &rag.Answerer{
+				Index:     idx,
+				LLM:       counter,
+				TopK:      1,
+				RetryBase: 1,
+			}},
+			calls: &counter.calls,
+		}
 	}
+	return []degradationMode{
+		mode("upstream_error", errAdapter{err: errors.New("upstream 503")}),
+		mode("cap_exceeded", errAdapter{err: llm.ErrCapExceeded}),
+		mode("uncited", textAdapter{text: "Book anytime."}),
+		mode("escalate", textAdapter{text: "ESCALATE"}),
+	}
+}
+
+// noContextCheck keeps the retrieval-miss path separate: ErrNoContext must
+// happen before any provider call.
+func noContextCheck() error {
+	idx := rag.NewIndex(rag.NewCorpus(rag.Parse("user_manual", "# Booking\nYou can book an appointment.\n")))
+	counter := &countingAdapter{next: errAdapter{err: errors.New("adapter must not be called")}}
+	a := &rag.Answerer{Index: idx, LLM: counter, TopK: 1}
+	_, err := a.Generate(context.Background(), "zzzqqq", "en")
+	if !errors.Is(err, rag.ErrNoContext) {
+		return fmt.Errorf("no-context check: err=%v, want ErrNoContext", err)
+	}
+	if counter.calls != 0 {
+		return fmt.Errorf("no-context check: adapter calls=%d, want 0", counter.calls)
+	}
+	return nil
 }

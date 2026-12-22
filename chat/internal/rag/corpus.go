@@ -3,7 +3,6 @@
 package rag
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -84,6 +83,9 @@ func Parse(slug, text string) []Chunk {
 	var ancestors []string
 	var stack []headingFrame
 	ordinal := 0
+	var fenceChar byte
+	var fenceLen int
+	fenced := false
 
 	flush := func() {
 		if section == "" {
@@ -102,10 +104,25 @@ func Parse(slug, text string) []Chunk {
 		})
 	}
 
-	sc := bufio.NewScanner(strings.NewReader(text))
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
-	for sc.Scan() {
-		line := sc.Text()
+	for _, line := range strings.Split(text, "\n") {
+		if fenced {
+			if marker, n, rest, ok := fenceInfo(line); ok && marker == fenceChar && n >= fenceLen && strings.TrimSpace(rest) == "" {
+				fenced = false
+			}
+			if section != "" {
+				body = append(body, line)
+			}
+			continue
+		}
+		if marker, n, _, ok := fenceInfo(line); ok {
+			fenced = true
+			fenceChar = marker
+			fenceLen = n
+			if section != "" {
+				body = append(body, line)
+			}
+			continue
+		}
 		if m := headingRE.FindStringSubmatch(line); m != nil {
 			flush()
 			ordinal++
@@ -128,6 +145,25 @@ func Parse(slug, text string) []Chunk {
 	}
 	flush()
 	return chunks
+}
+
+func fenceInfo(line string) (marker byte, n int, rest string, ok bool) {
+	trimmed := strings.TrimLeft(line, " \t")
+	if len(trimmed) < 3 {
+		return 0, 0, "", false
+	}
+	c := trimmed[0]
+	if c != '`' && c != '~' {
+		return 0, 0, "", false
+	}
+	i := 0
+	for i < len(trimmed) && trimmed[i] == c {
+		i++
+	}
+	if i < 3 {
+		return 0, 0, "", false
+	}
+	return c, i, trimmed[i:], true
 }
 
 func Slug(path string) string {
@@ -153,12 +189,19 @@ func LoadCorpus(paths []string) (*Corpus, error) {
 		}
 		files := []string{resolved}
 		if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
-			entries, globErr := filepath.Glob(filepath.Join(resolved, "*.md"))
-			if globErr != nil {
-				return nil, globErr
+			entries, readDirErr := os.ReadDir(resolved)
+			if readDirErr != nil {
+				return nil, fmt.Errorf("rag: read directory %s: %w", resolved, readDirErr)
 			}
-			sort.Strings(entries)
-			files = entries
+			md := make([]string, 0, len(entries))
+			for _, entry := range entries {
+				if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") {
+					continue
+				}
+				md = append(md, filepath.Join(resolved, entry.Name()))
+			}
+			sort.Strings(md)
+			files = md
 		}
 		for _, f := range files {
 			raw, readErr := os.ReadFile(f)

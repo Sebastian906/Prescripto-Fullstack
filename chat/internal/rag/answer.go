@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/llm"
 )
@@ -74,6 +75,13 @@ func (a *Answerer) Generate(ctx context.Context, question, lang string) (Result,
 	if len(chunks) == 0 {
 		return Result{}, ErrNoContext
 	}
+	// Only context-bearing tokens and explicit redaction placeholders leave
+	// the process. Names, symptoms and free-text health narratives that do not
+	// appear in the manual are dropped before the provider sees the question.
+	providerQuestion, ok := buildProviderQuestion(safe, chunks)
+	if !ok {
+		return Result{}, ErrNoContext
+	}
 
 	maxRetries := a.MaxRetries
 	if maxRetries <= 0 {
@@ -84,7 +92,7 @@ func (a *Answerer) Generate(ctx context.Context, question, lang string) (Result,
 		maxCorrective = defaultCorrectiveRetries
 	}
 
-	userMessage := buildUserMessage(safe, chunks)
+	userMessage := buildUserMessage(providerQuestion, chunks)
 	retries, corrective := 0, 0
 	for {
 		resp, err := a.LLM.Complete(ctx, llm.Request{
@@ -107,10 +115,11 @@ func (a *Answerer) Generate(ctx context.Context, question, lang string) (Result,
 		if isEscalation(text) {
 			return Result{}, ErrEscalate
 		}
-		if err := ValidateCitations(text, a.Index); err != nil {
+		if err := ValidateCitations(text, chunks); err != nil {
 			if errors.Is(err, ErrUncited) && corrective < maxCorrective {
 				corrective++
-				userMessage = buildCorrectiveMessage(safe, chunks, text, err)
+				prev, _ := Redact(text)
+				userMessage = buildCorrectiveMessage(providerQuestion, chunks, prev, err)
 				continue
 			}
 			return Result{}, err
@@ -198,23 +207,204 @@ func StripCitations(text string) string {
 	return strings.TrimSpace(stripCiteRE.ReplaceAllString(text, ""))
 }
 
-// ValidateCitations rejects an answer that cites nothing, cites an unknown
-// chunk, or has more claims than citations.
-func ValidateCitations(text string, idx *Index) error {
-	matches := citeRE.FindAllStringSubmatch(text, -1)
-	if len(matches) == 0 {
+// ValidateCitations rejects an answer that cites nothing, cites a chunk that
+// was not retrieved for this request, is citation-only, or has a factual
+// sentence without an attached citation or without lexical support in the
+// cited chunk. The support check is deliberately conservative: paraphrases
+// that drop the source vocabulary fail closed to the rules fallback.
+func ValidateCitations(text string, chunks []Chunk) error {
+	if len(chunks) == 0 {
+		return fmt.Errorf("%w: answer without retrieved chunks", ErrUncited)
+	}
+	allowed := make(map[string]Chunk, len(chunks))
+	for _, ch := range chunks {
+		allowed[ch.ID()] = ch
+	}
+
+	locs := citeRE.FindAllStringSubmatchIndex(text, -1)
+	if len(locs) == 0 {
 		return fmt.Errorf("%w: no [doc §n] marker", ErrUncited)
 	}
-	for _, m := range matches {
-		if _, ok := idx.corpus.ByID(m[1] + "#" + m[2]); !ok {
-			return fmt.Errorf("%w: unknown source %s", ErrUncited, m[0])
+	type placedCite struct {
+		start int
+		end   int
+		id    string
+	}
+	cites := make([]placedCite, 0, len(locs))
+	for _, loc := range locs {
+		id := text[loc[2]:loc[3]] + "#" + text[loc[4]:loc[5]]
+		if _, ok := allowed[id]; !ok {
+			return fmt.Errorf("%w: source %s was not retrieved for this request", ErrUncited, text[loc[0]:loc[1]])
+		}
+		cites = append(cites, placedCite{start: loc[0], end: loc[1], id: id})
+	}
+	if !hasContent(citeRE.ReplaceAllString(text, " ")) {
+		return fmt.Errorf("%w: citation-only answer", ErrUncited)
+	}
+
+	for _, span := range sentenceSpans(text) {
+		content := citeRE.ReplaceAllString(text[span.start:span.end], " ")
+		if !hasContent(content) {
+			continue
+		}
+		var cited []Chunk
+		for _, c := range cites {
+			if c.start >= span.start && c.end <= span.end {
+				cited = append(cited, allowed[c.id])
+			}
+		}
+		if len(cited) == 0 {
+			return fmt.Errorf("%w: factual sentence without an attached citation", ErrUncited)
+		}
+		if !claimSupported(content, cited) {
+			return fmt.Errorf("%w: claim not supported by its cited source", ErrUncited)
 		}
 	}
-	claims := splitSentences(citeRE.ReplaceAllString(text, " "))
-	if len(claims) > len(matches) {
-		return fmt.Errorf("%w: %d claims, %d citations", ErrUncited, len(claims), len(matches))
-	}
 	return nil
+}
+
+type answerSpan struct {
+	start int
+	end   int
+}
+
+func sentenceSpans(text string) []answerSpan {
+	out := make([]answerSpan, 0, 8)
+	start := 0
+	for i := start; i < len(text); i++ {
+		switch text[i] {
+		case '.', '!', '?', '\n':
+			end := i + 1
+			// A citation placed after the sentence terminator still belongs
+			// to that sentence.
+			j := end
+			for {
+				for j < len(text) && (text[j] == ' ' || text[j] == '\t') {
+					j++
+				}
+				loc := citeRE.FindStringIndex(text[j:])
+				if loc == nil || loc[0] != 0 {
+					break
+				}
+				j += loc[1]
+				end = j
+			}
+			out = append(out, answerSpan{start: start, end: end})
+			start = end
+			i = end - 1
+		}
+	}
+	if start < len(text) {
+		out = append(out, answerSpan{start: start, end: len(text)})
+	}
+	return out
+}
+
+func hasContent(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsNumber(r)
+	}) >= 0
+}
+
+func claimSupported(content string, cited []Chunk) bool {
+	var hay strings.Builder
+	for _, ch := range cited {
+		hay.WriteString(ch.Section)
+		hay.WriteByte(' ')
+		hay.WriteString(ch.Text)
+		hay.WriteByte(' ')
+	}
+	allowed := make(map[string]bool)
+	for _, tok := range tokenize(hay.String()) {
+		allowed[tok] = true
+	}
+	total, matched := 0, 0
+	for _, tok := range tokenize(content) {
+		if commonQuestionWords[tok] {
+			continue
+		}
+		total++
+		if allowed[tok] {
+			matched++
+			continue
+		}
+		if isNumericToken(tok) {
+			return false
+		}
+	}
+	if total == 0 {
+		return false
+	}
+	return matched*2 >= total
+}
+
+func isNumericToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+var placeholderRE = regexp.MustCompile(`\[[A-Z_]+\]`)
+
+// commonQuestionWords are function words that may remain in a minimized
+// provider question and are ignored when checking claim support.
+var commonQuestionWords = map[string]bool{
+	"a": true, "an": true, "the": true, "and": true, "or": true, "but": true,
+	"if": true, "then": true, "than": true, "of": true, "to": true, "in": true,
+	"on": true, "at": true, "by": true, "for": true, "with": true, "from": true,
+	"about": true, "into": true, "is": true, "are": true, "was": true, "were": true,
+	"be": true, "been": true, "being": true, "am": true, "do": true, "does": true,
+	"did": true, "can": true, "could": true, "will": true, "would": true,
+	"should": true, "may": true, "might": true, "must": true, "have": true,
+	"has": true, "had": true, "i": true, "me": true, "my": true, "we": true,
+	"our": true, "us": true, "you": true, "your": true, "it": true, "its": true,
+	"this": true, "that": true, "these": true, "those": true, "there": true,
+	"here": true, "how": true, "what": true, "when": true, "where": true,
+	"why": true, "who": true, "which": true, "not": true, "no": true, "yes": true,
+	"as": true, "so": true, "too": true, "very": true, "just": true,
+	"de": true, "del": true, "la": true, "el": true, "los": true, "las": true,
+	"un": true, "una": true, "unos": true, "unas": true, "y": true, "o": true,
+	"que": true, "como": true, "para": true, "por": true, "con": true, "sin": true,
+	"en": true, "es": true, "son": true, "fue": true, "ser": true, "esta": true,
+	"este": true, "estos": true, "estas": true, "mi": true, "mis": true,
+	"se": true, "lo": true, "le": true, "al": true, "hay": true,
+	"puedo": true, "quiero": true, "cuando": true, "donde": true,
+}
+
+// buildProviderQuestion keeps only question tokens that occur in the
+// retrieved context (plus explicit redaction placeholders). This is the data
+// scope boundary before an external provider call: out-of-corpus names,
+// symptoms and health narratives are not sent.
+func buildProviderQuestion(question string, chunks []Chunk) (string, bool) {
+	allowed := make(map[string]bool)
+	for _, ch := range chunks {
+		for _, tok := range tokenize(ch.Section + " " + ch.Text) {
+			allowed[tok] = true
+		}
+	}
+	kept := make([]string, 0, 16)
+	hit := false
+	for _, tok := range tokenize(question) {
+		if allowed[tok] {
+			kept = append(kept, tok)
+			hit = true
+		} else if commonQuestionWords[tok] {
+			kept = append(kept, tok)
+		}
+	}
+	if !hit {
+		return "", false
+	}
+	if placeholders := placeholderRE.FindAllString(question, -1); len(placeholders) > 0 {
+		kept = append(kept, placeholders...)
+	}
+	return strings.Join(kept, " "), true
 }
 
 func isEscalation(text string) bool {

@@ -23,6 +23,11 @@ func NewMongoStore(coll *mongo.Collection) *MongoStore {
 // reservation still fits. When it does not match, the upsert tries to insert
 // a duplicate _id, so a duplicate-key error is the "over budget" signal.
 func (s *MongoStore) Reserve(ctx context.Context, month string, usd, limit float64) (bool, error) {
+	if usd < 0 || usd > limit {
+		// A single reservation larger than the cap must never reach an upsert:
+		// the conditional filter cannot constrain a newly inserted document.
+		return false, nil
+	}
 	filter := bson.M{"_id": month, "spent": bson.M{"$lte": limit - usd}}
 	update := bson.M{
 		"$inc":         bson.M{"spent": usd},

@@ -70,16 +70,18 @@ type openAIRequest struct {
 	Temperature float64         `json:"temperature"`
 }
 
+type openAIUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+}
+
 type openAIResponse struct {
 	Choices []struct {
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-	} `json:"usage"`
+	Usage *openAIUsage `json:"usage"`
 }
 
 // Complete sends one chat completion. Error messages never include the
@@ -150,12 +152,21 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 		return Response{}, fmt.Errorf("llm: empty choices")
 	}
 
+	// -1 distinguishes "usage missing" from a provider-reported zero. Guard
+	// preserves the worst-case reservation when it sees this sentinel.
+	promptTokens, completionTokens := usageUnavailable, usageUnavailable
+	if out.Usage != nil {
+		promptTokens = out.Usage.PromptTokens
+		completionTokens = out.Usage.CompletionTokens
+	}
 	return Response{
 		Text:             strings.TrimSpace(out.Choices[0].Message.Content),
-		PromptTokens:     out.Usage.PromptTokens,
-		CompletionTokens: out.Usage.CompletionTokens,
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
 	}, nil
 }
+
+const usageUnavailable = -1
 
 func parseRetryAfter(raw string) time.Duration {
 	raw = strings.TrimSpace(raw)

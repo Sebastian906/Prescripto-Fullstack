@@ -106,23 +106,45 @@ func (g *Guard) Complete(ctx context.Context, req Request) (Response, error) {
 	}
 	if err != nil {
 		// Never paid for a failed call: release the reservation.
-		_ = g.store.Adjust(ctx, month, -reserved)
+		g.adjust(month, -reserved)
 		if g.metrics != nil {
 			g.metrics.Requests.WithLabelValues("error").Inc()
 		}
 		return Response{}, err
 	}
 
-	actual := g.cost(resp.PromptTokens, resp.CompletionTokens)
-	if delta := actual - reserved; delta != 0 {
-		_ = g.store.Adjust(ctx, month, delta)
+	if resp.PromptTokens == usageUnavailable || resp.CompletionTokens == usageUnavailable ||
+		resp.PromptTokens < 0 || resp.CompletionTokens < 0 {
+		// Provider omitted usage: keep the worst-case reservation rather than
+		// pretending the call was free.
+		log.Printf("llm: provider omitted usage month=%s; reservation kept", month)
+	} else {
+		actual := g.cost(resp.PromptTokens, resp.CompletionTokens)
+		if delta := actual - reserved; delta != 0 {
+			g.adjust(month, delta)
+		}
+		if g.metrics != nil {
+			g.metrics.Tokens.WithLabelValues("prompt").Add(float64(resp.PromptTokens))
+			g.metrics.Tokens.WithLabelValues("completion").Add(float64(resp.CompletionTokens))
+		}
 	}
 	if g.metrics != nil {
 		g.metrics.Requests.WithLabelValues("ok").Inc()
-		g.metrics.Tokens.WithLabelValues("prompt").Add(float64(resp.PromptTokens))
-		g.metrics.Tokens.WithLabelValues("completion").Add(float64(resp.CompletionTokens))
 	}
 	return resp, nil
+}
+
+// adjust settles a ledger change on a bounded context independent from the
+// generation context, which may already be expired when the provider returns.
+func (g *Guard) adjust(month string, delta float64) {
+	if delta == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := g.store.Adjust(ctx, month, delta); err != nil {
+		log.Printf("llm: ledger adjust failed month=%s delta=%.6f: %v", month, delta, err)
+	}
 }
 
 func (g *Guard) cost(in, out int) float64 {

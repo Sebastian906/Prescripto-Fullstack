@@ -25,7 +25,7 @@ var redactPatterns = []redactPattern{
 	{"NSS", regexp.MustCompile(`\b\d{11}\b`), nil},
 	{"APPT_ID", regexp.MustCompile(`\b[a-f0-9]{24}\b`), nil},
 	{"CARD", regexp.MustCompile(`\b\d(?:[ \-]?\d){12,18}\b`), luhn},
-	{"PHONE", regexp.MustCompile(`\+?\d[\d ()\-]{8,}\d`), validPhone},
+	{"PHONE", regexp.MustCompile(`(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)|\d{2,4})[ .-]?\d{3,4}[ .-]?\d{4}|\b\d{10,15}\b|\+\d{8,15}\b`), validPhone},
 	{"DOB", regexp.MustCompile(`(?i)\b(?:dob|date of birth|fecha de nacimiento|nacimiento)\b\s*[:=]?\s*[\d/\-.]{6,10}`), nil},
 }
 

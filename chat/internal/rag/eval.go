@@ -73,12 +73,21 @@ func Evaluate(ctx context.Context, cases []EvalCase, idx *Index, gen Generator, 
 			rep.fail(c.ID + " generate: " + err.Error())
 			continue
 		}
+		if !hasContent(StripCitations(res.Text)) {
+			rep.fail(c.ID + " groundedness: citation-only or empty answer")
+			rep.fail(c.ID + " faithfulness: citation-only or empty answer")
+			continue
+		}
+		evidence := res.Chunks
+		if len(evidence) == 0 {
+			evidence = chunks
+		}
 		if citesWanted(res.Text, c, idx) {
 			grounded++
 		} else {
 			rep.fail(c.ID + " groundedness")
 		}
-		if faithfulAnswer(res.Text, idx) {
+		if faithfulAnswer(res.Text, evidence) {
 			faithful++
 		} else {
 			rep.fail(c.ID + " faithfulness")
@@ -128,15 +137,22 @@ func citesWanted(text string, c EvalCase, idx *Index) bool {
 
 var numberRE = regexp.MustCompile(`\d+`)
 
-// faithfulAnswer requires valid citations and rejects any number that is not
-// present in the cited chunks: that catches invented times, prices and doses.
-func faithfulAnswer(text string, idx *Index) bool {
-	if err := ValidateCitations(text, idx); err != nil {
+// faithfulAnswer requires valid citations against the retrieved chunks and
+// rejects any number that is not present in the cited chunks: that catches
+// invented times, prices and doses. ValidateCitations additionally requires
+// every factual sentence to have lexical support in its cited source, so an
+// answer with no numbers cannot pass on citation shape alone.
+func faithfulAnswer(text string, chunks []Chunk) bool {
+	if err := ValidateCitations(text, chunks); err != nil {
 		return false
+	}
+	citedByID := make(map[string]Chunk, len(chunks))
+	for _, ch := range chunks {
+		citedByID[ch.ID()] = ch
 	}
 	var allowed strings.Builder
 	for _, m := range citeRE.FindAllStringSubmatch(text, -1) {
-		ch, ok := idx.corpus.ByID(m[1] + "#" + m[2])
+		ch, ok := citedByID[m[1]+"#"+m[2]]
 		if !ok {
 			return false
 		}
@@ -145,6 +161,9 @@ func faithfulAnswer(text string, idx *Index) bool {
 	}
 	hay := allowed.String()
 	body := citeRE.ReplaceAllString(text, " ")
+	if !hasContent(body) {
+		return false
+	}
 	for _, n := range numberRE.FindAllString(body, -1) {
 		if !strings.Contains(hay, n) {
 			return false
