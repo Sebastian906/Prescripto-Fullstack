@@ -74,7 +74,7 @@ func (h *HTTPEmbedder) Embed(ctx context.Context, texts []string) (EmbedResult, 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.baseURL+"/embeddings", bytes.NewReader(body))
 	if err != nil {
-		return EmbedResult{}, fmt.Errorf("intent_embed: build request: %w", err)
+		return EmbedResult{}, errors.New("intent_embed: build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if h.apiKey != "" {
@@ -82,7 +82,7 @@ func (h *HTTPEmbedder) Embed(ctx context.Context, texts []string) (EmbedResult, 
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {
-		return EmbedResult{}, fmt.Errorf("intent_embed: request: %w", err)
+		return EmbedResult{}, errors.New("intent_embed: request: " + transportErrorKind(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -121,4 +121,17 @@ func (h *HTTPEmbedder) Embed(ctx context.Context, texts []string) (EmbedResult, 
 		}
 	}
 	return EmbedResult{Vectors: vectors, PromptTokens: tokens}, nil
+}
+
+// transportErrorKind drops url.Error, which includes the full endpoint URL
+// (and any query token) in its message.
+func transportErrorKind(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "transport error"
+	}
 }

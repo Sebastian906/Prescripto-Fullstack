@@ -89,7 +89,7 @@ func load(requireJWT bool) *Config {
 		IntentEmbedTimeoutMS:     getInt("CHAT_INTENT_EMBED_TIMEOUT_MS", 800),
 		IntentEmbedMonthlyCapUSD: getFloat("CHAT_INTENT_EMBED_MONTHLY_CAP_USD", 0),
 		IntentEmbedPricePerMTok:  getFloat("CHAT_INTENT_EMBED_PRICE_PER_MTOK", 0),
-		IntentEmbedThreshold:     getFloat("CHAT_INTENT_EMBED_THRESHOLD", 0.45),
+		IntentEmbedThreshold:     getFloat("CHAT_INTENT_EMBED_THRESHOLD", 0.695),
 	}
 
 	if requireJWT && cfg.JWTSecret == "" {

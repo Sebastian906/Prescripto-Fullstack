@@ -175,7 +175,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.25"
           cache: true
       - run: go run ./cmd/botcheck --json
       - run: go run ./cmd/botcheck --lang es --json

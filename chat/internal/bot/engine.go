@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"unicode"
+
+	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/rag"
 )
 
 const routeMyAppointments = "/my-appointments"
@@ -192,12 +194,19 @@ func (e *Engine) classifyWithEmbed(ctx context.Context, msg, state string) Inten
 	if _, ok := classifyExact(raw); ok {
 		return classify(msg, state)
 	}
+	fallback := classify(msg, state)
+	// Explicit human-support requests are deterministic; model ranking must
+	// never replace the admin handoff.
+	if fallback == IntentContactAdmin {
+		return fallback
+	}
 	if e != nil && e.embed != nil && e.embed.Enabled() {
-		if intent, _, ok := e.embed.Classify(ctx, msg, e.language); ok {
+		safe, _ := rag.Redact(msg)
+		if intent, _, ok := e.embed.Classify(ctx, safe, e.language); ok {
 			return intent
 		}
 	}
-	return classify(msg, state)
+	return fallback
 }
 
 func (e *Engine) contextualFallback(msg string, trans Translation) string {

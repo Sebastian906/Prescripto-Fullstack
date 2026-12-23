@@ -21,8 +21,8 @@ func TestIntentEmbedDisabledByDefault(t *testing.T) {
 	if cfg.IntentEmbedTimeout() != 800*time.Millisecond {
 		t.Fatalf("IntentEmbedTimeout = %s, want 800ms", cfg.IntentEmbedTimeout())
 	}
-	if cfg.IntentEmbedThreshold != 0.45 {
-		t.Fatalf("IntentEmbedThreshold = %v, want 0.45", cfg.IntentEmbedThreshold)
+	if cfg.IntentEmbedThreshold != 0.695 {
+		t.Fatalf("IntentEmbedThreshold = %v, want 0.695", cfg.IntentEmbedThreshold)
 	}
 }
 

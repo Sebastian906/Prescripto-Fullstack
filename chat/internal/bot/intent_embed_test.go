@@ -27,10 +27,12 @@ type fakeEmbedder struct {
 	err     error
 	tokens  int
 	calls   int
+	inputs  [][]string
 }
 
 func (f *fakeEmbedder) Embed(_ context.Context, texts []string) (EmbedResult, error) {
 	f.calls++
+	f.inputs = append(f.inputs, append([]string(nil), texts...))
 	if f.err != nil {
 		return EmbedResult{}, f.err
 	}
@@ -132,6 +134,50 @@ func TestExactCommandSkipsEmbed(t *testing.T) {
 	}
 }
 
+func TestEmbedReceivesRedactedText(t *testing.T) {
+	vectors := testAnchorVectors()
+	greeting := make([]float32, testDim())
+	greeting[0] = 1
+	vectors["contact me at [EMAIL]"] = greeting
+	emb := &fakeEmbedder{vectors: vectors}
+	classifier := newClassifierForTest(t, emb, 0.5, nil)
+	engine := NewEngineWithEmbed("en", classifier)
+
+	msg := "contact me at patient@example.com"
+	if got := engine.Process(msg, "").Metadata.Intent; got != string(IntentGreeting) {
+		t.Fatalf("intent = %q, want greeting from redacted embed text", got)
+	}
+	if len(emb.inputs) != 2 {
+		t.Fatalf("embed calls = %d, want build + query", len(emb.inputs))
+	}
+	query := emb.inputs[1]
+	if len(query) != 1 || query[0] != "contact me at [EMAIL]" {
+		t.Fatalf("embed input = %q, want redacted email", query)
+	}
+	if strings.Contains(query[0], "patient@example.com") {
+		t.Fatalf("embed input leaked email: %q", query[0])
+	}
+}
+
+func TestEmbeddingDoesNotOverrideContactAdmin(t *testing.T) {
+	vectors := testAnchorVectors()
+	greeting := make([]float32, testDim())
+	greeting[0] = 1
+	msg := "I need to talk to a person"
+	vectors[msg] = greeting
+	emb := &fakeEmbedder{vectors: vectors}
+	classifier := newClassifierForTest(t, emb, 0.5, nil)
+	engine := NewEngineWithEmbed("en", classifier)
+
+	resp := engine.Process(msg, "awaiting_topic")
+	if resp.Metadata.Intent != string(IntentContactAdmin) || resp.NextState != "waiting_admin" {
+		t.Fatalf("response = intent %q next state %q, want deterministic admin handoff", resp.Metadata.Intent, resp.NextState)
+	}
+	if emb.calls != 1 {
+		t.Fatalf("embed calls = %d, want 1 (prototype build only)", emb.calls)
+	}
+}
+
 func TestFlagOffIsKeywordOnly(t *testing.T) {
 	vectors := testAnchorVectors()
 	greeting := make([]float32, testDim())
@@ -204,6 +250,22 @@ func TestHTTPEmbedder(t *testing.T) {
 	}
 	if res.PromptTokens != 7 {
 		t.Fatalf("prompt tokens = %d, want 7", res.PromptTokens)
+	}
+}
+
+func TestHTTPEmbedderErrorDoesNotLeakURL(t *testing.T) {
+	secret := "secret-token-123"
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	baseURL := srv.URL + "/v1?token=" + secret
+	srv.Close()
+
+	h := NewHTTPEmbedder(HTTPEmbedderConfig{BaseURL: baseURL, APIKey: "k", Model: "m", Timeout: time.Second})
+	_, err := h.Embed(context.Background(), []string{"x"})
+	if err == nil {
+		t.Fatal("want transport error")
+	}
+	if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "127.0.0.1") || strings.Contains(err.Error(), "http://") {
+		t.Fatalf("error leaks endpoint URL: %v", err)
 	}
 }
 

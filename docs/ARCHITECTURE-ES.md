@@ -485,10 +485,10 @@ Contrato de API:
 #### 9.1 Clasificación de intents (A-04)
 
 - Las reglas keyword siguen siendo el fallback en `chat/internal/bot/engine.go` (`classify`).
-- Ruta opcional embedding-first (`CHAT_INTENT_EMBED_ENABLED`, default `false`): un `POST /embeddings` OpenAI-compatible por mensaje no exacto, coseno contra prototipos por intent construidos desde anclas sintéticas (`intent_embed_assets/anchors.json`), umbral `CHAT_INTENT_EMBED_THRESHOLD` (default `0.45`). Bajo umbral cae al path keyword.
+- Ruta opcional embedding-first (`CHAT_INTENT_EMBED_ENABLED`, default `false`): los comandos exactos y los handoffs explícitos a `contact_admin` siguen siendo deterministas; la PII se redacta con `rag.Redact` antes de un `POST /embeddings` OpenAI-compatible por mensaje no exacto, coseno contra prototipos por intent construidos desde anclas sintéticas (`intent_embed_assets/anchors.json`), umbral `CHAT_INTENT_EMBED_THRESHOLD` (default `0.695`). Bajo umbral cae al path keyword.
 - Ledger de cap mensual en `intent_embed_usage` (Mongo), kill switch `CHAT_INTENT_KILL_SWITCH`, rollback = flag `false`.
 - No se usa contenido real de usuarios como training data; nunca se loguea `content`.
-- Detalles: `docs/CHAT-INTENT.md`.
+- Detalles: `docs/CHAT-INTENT-ES.md`.
 
 ### Servicios de Infraestructura
 

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const DefaultIntentEmbedThreshold = 0.45
+const DefaultIntentEmbedThreshold = 0.695
 
 var (
 	ErrEmbedDisabled    = errors.New("intent_embed: disabled")
