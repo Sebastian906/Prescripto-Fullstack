@@ -6,12 +6,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/bot"
+	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/config"
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/llm"
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/rag"
 )
@@ -47,11 +52,15 @@ func main() {
 	scriptFlag := flag.String("script", "", "fixture path (default testdata/intents.fixtures.json)")
 	jsonFlag := flag.Bool("json", false, "print results as a JSON array of {mode,input,wantIntent,intent,text,pass}")
 	llmFlag := flag.String("llm", "off", "off|on; on also asserts every case degrades to the rules engine when the LLM fails")
+	paraphraseFlag := flag.Bool("paraphrases", false, "run the synthetic paraphrase accuracy eval (requires CHAT_INTENT_EMBED_ENABLED=true)")
 	flag.Parse()
 
 	if *langFlag != "" && *langFlag != "en" && *langFlag != "es" {
 		fmt.Fprintf(os.Stderr, "botcheck: invalid --lang %q (want en|es)\n", *langFlag)
 		os.Exit(2)
+	}
+	if *paraphraseFlag {
+		os.Exit(runParaphraseEval(*jsonFlag, *langFlag))
 	}
 	if *llmFlag != "off" && *llmFlag != "on" {
 		fmt.Fprintf(os.Stderr, "botcheck: invalid --llm %q (want off|on)\n", *llmFlag)
@@ -237,4 +246,202 @@ func noContextCheck() error {
 		return fmt.Errorf("no-context check: adapter calls=%d, want 0", counter.calls)
 	}
 	return nil
+}
+
+type paraphraseCase struct {
+	ID     string `json:"id"`
+	Lang   string `json:"lang"`
+	Intent string `json:"intent"`
+	Text   string `json:"text"`
+	Split  string `json:"split"`
+}
+
+type paraphraseSummary struct {
+	Total         int                `json:"total"`
+	Correct       int                `json:"correct"`
+	Errors        int                `json:"errors"`
+	Accuracy      float64            `json:"accuracy"`
+	PerIntent     map[string]float64 `json:"perIntent"`
+	WorstIntent   string             `json:"worstIntent"`
+	WorstAccuracy float64            `json:"worstAccuracy"`
+	P50MS         float64            `json:"p50Ms"`
+	P99MS         float64            `json:"p99Ms"`
+	Threshold     float64            `json:"threshold"`
+	Passed        bool               `json:"passed"`
+}
+
+func defaultParaphrasePath() string {
+	cwd := filepath.Join("testdata", "intent-paraphrases.json")
+	if _, err := os.Stat(cwd); err == nil {
+		return cwd
+	}
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", "intent-paraphrases.json")
+}
+
+func runParaphraseEval(jsonOut bool, langFilter string) int {
+	cfg := config.LoadOptional()
+	if !cfg.IntentEmbedEnabled() {
+		fmt.Fprintln(os.Stderr, "botcheck: --paraphrases requires CHAT_INTENT_EMBED_ENABLED=true with key, monthly cap and price (and kill switch off)")
+		return 2
+	}
+	raw, err := os.ReadFile(defaultParaphrasePath())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "botcheck: read paraphrase fixture: %v\n", err)
+		return 1
+	}
+	var cases []paraphraseCase
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		fmt.Fprintf(os.Stderr, "botcheck: parse paraphrase fixture: %v\n", err)
+		return 1
+	}
+	if len(cases) == 0 {
+		fmt.Fprintln(os.Stderr, "botcheck: empty paraphrase fixture")
+		return 1
+	}
+
+	embedder := bot.NewHTTPEmbedder(bot.HTTPEmbedderConfig{
+		BaseURL:    cfg.IntentEmbedBaseURL,
+		APIKey:     cfg.IntentEmbedAPIKey,
+		Model:      cfg.IntentEmbedModel,
+		Dimensions: cfg.IntentEmbedDimensions,
+		Timeout:    cfg.IntentEmbedTimeout(),
+	})
+	guard := bot.NewEmbedGuard(bot.EmbedGuardConfig{
+		Next:         embedder,
+		Store:        llm.NewMemoryStore(),
+		LimitUSD:     cfg.IntentEmbedMonthlyCapUSD,
+		PricePerMTok: cfg.IntentEmbedPricePerMTok,
+		KillSwitch:   cfg.IntentEmbedKillSwitch,
+	})
+	anchors, err := bot.DefaultAnchors()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "botcheck: anchors: %v\n", err)
+		return 1
+	}
+	buildCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	classifier, err := bot.NewEmbedClassifier(buildCtx, bot.EmbedClassifierConfig{
+		Embedder:   guard,
+		Anchors:    anchors,
+		Threshold:  cfg.IntentEmbedThreshold,
+		KillSwitch: cfg.IntentEmbedKillSwitch,
+	})
+	cancel()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "botcheck: build classifier: %v\n", err)
+		return 1
+	}
+	if wait := liveEnvDuration("CHAT_INTENT_EMBED_LIVE_BUILD_WAIT_S", time.Second); wait > 0 {
+		fmt.Fprintf(os.Stderr, "botcheck: waiting %s after prototype build (provider rate limit)\n", wait)
+		time.Sleep(wait)
+	}
+
+	total := 0
+	correct := 0
+	embedErrors := 0
+	perTotal := make(map[string]int)
+	perCorrect := make(map[string]int)
+	latencies := make([]float64, 0, len(cases))
+	for _, c := range cases {
+		if langFilter != "" && c.Lang != langFilter {
+			continue
+		}
+		total++
+		start := time.Now()
+		intent, score, err := classifier.Score(context.Background(), c.Text, c.Lang)
+		predicted := ""
+		if err == nil && score >= classifier.Threshold() {
+			predicted = string(intent)
+		} else {
+			if err != nil {
+				embedErrors++
+			}
+			predicted = bot.NewEngine(c.Lang).Process(c.Text, "").Metadata.Intent
+		}
+		latencies = append(latencies, float64(time.Since(start).Milliseconds()))
+		if pace := liveEnvDuration("CHAT_INTENT_EMBED_LIVE_PACE_MS", time.Millisecond); pace > 0 {
+			time.Sleep(pace)
+		}
+		perTotal[c.Intent]++
+		if predicted == c.Intent {
+			correct++
+			perCorrect[c.Intent]++
+		}
+	}
+	if total == 0 {
+		fmt.Fprintf(os.Stderr, "botcheck: no paraphrase cases match --lang %q\n", langFilter)
+		return 1
+	}
+	sort.Float64s(latencies)
+	perIntent := make(map[string]float64, len(perTotal))
+	worstIntent := ""
+	worst := 1.0
+	for intent, n := range perTotal {
+		acc := float64(perCorrect[intent]) / float64(n)
+		perIntent[intent] = acc
+		if acc < worst {
+			worst = acc
+			worstIntent = intent
+		}
+	}
+	accuracy := float64(correct) / float64(total)
+	summary := paraphraseSummary{
+		Total:         total,
+		Correct:       correct,
+		Errors:        embedErrors,
+		Accuracy:      accuracy,
+		PerIntent:     perIntent,
+		WorstIntent:   worstIntent,
+		WorstAccuracy: worst,
+		P50MS:         percentile(latencies, 0.50),
+		P99MS:         percentile(latencies, 0.99),
+		Threshold:     classifier.Threshold(),
+		Passed:        embedErrors == 0 && accuracy >= 0.85 && worst >= 0.70 && percentile(latencies, 0.99) < 800,
+	}
+	if jsonOut {
+		out, err := json.MarshalIndent(summary, "", "  ")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "botcheck: encode paraphrase summary: %v\n", err)
+			return 1
+		}
+		fmt.Println(string(out))
+	} else {
+		fmt.Printf("botcheck: paraphrases total=%d correct=%d errors=%d accuracy=%.3f worst=%s:%.3f p50=%.0fms p99=%.0fms threshold=%.2f passed=%v\n",
+			summary.Total, summary.Correct, summary.Errors, summary.Accuracy, summary.WorstIntent, summary.WorstAccuracy,
+			summary.P50MS, summary.P99MS, summary.Threshold, summary.Passed)
+		intents := make([]string, 0, len(perIntent))
+		for intent := range perIntent {
+			intents = append(intents, intent)
+		}
+		sort.Strings(intents)
+		for _, intent := range intents {
+			fmt.Printf("  %s: %.3f\n", intent, perIntent[intent])
+		}
+	}
+	if summary.Passed {
+		return 0
+	}
+	return 1
+}
+
+func percentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	idx := int(math.Ceil(p*float64(len(sorted)))) - 1
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(sorted) {
+		idx = len(sorted) - 1
+	}
+	return sorted[idx]
+}
+
+func liveEnvDuration(name string, unit time.Duration) time.Duration {
+	n, err := strconv.Atoi(os.Getenv(name))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return time.Duration(n) * unit
 }

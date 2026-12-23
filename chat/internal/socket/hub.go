@@ -229,6 +229,7 @@ type Hub struct {
 	inflight  atomic.Int64
 	process   func(inboundEvent)
 	assistant *bot.Assistant
+	embed     *bot.EmbedClassifier
 }
 
 func NewHub(repo *repository.Repo) *Hub {
@@ -252,6 +253,12 @@ func NewHub(repo *repository.Repo) *Hub {
 // RunContext: handleInbound reads it from worker goroutines.
 func (h *Hub) SetAssistant(a *bot.Assistant) {
 	h.assistant = a
+}
+
+// SetEmbedClassifier installs the optional embedding-first classifier. Call
+// before RunContext: handleInbound reads it from worker goroutines.
+func (h *Hub) SetEmbedClassifier(c *bot.EmbedClassifier) {
+	h.embed = c
 }
 
 // AttachMetrics wires the gauge/counter to this hub. Call once in main
@@ -475,7 +482,7 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 		botResp = h.assistant.Answer(answerCtx, c.engine, content, conv.BotState)
 		answerCancel()
 	} else {
-		botResp = c.engine.Process(content, conv.BotState)
+		botResp = c.engine.ProcessContext(ctx, content, conv.BotState)
 	}
 
 	// Generation may consume the handler deadline. Persistence gets its own
@@ -618,7 +625,7 @@ func (h *Hub) HandleUserWS(c echo.Context, v *auth.Validator) error {
 		conversationID: conv.ID.Hex(),
 		userID:         claims.UserID,
 		role:           "user",
-		engine:         bot.NewEngine(lang),
+		engine:         bot.NewEngineWithEmbed(lang, h.embed),
 	}
 
 	h.register <- cl
@@ -718,7 +725,7 @@ func (h *Hub) HandleAdminWS(c echo.Context, v *auth.Validator) error {
 		conversationID: convID,
 		userID:         claims.UserID,
 		role:           "admin",
-		engine:         bot.NewEngine(lang),
+		engine:         bot.NewEngineWithEmbed(lang, h.embed),
 	}
 
 	go cl.writePump()

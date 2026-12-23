@@ -47,6 +47,7 @@ func main() {
 	}
 	hub := socket.NewHub(repo)
 	wireRAG(cfg, repo, hub)
+	wireIntentEmbed(cfg, repo, hub)
 	// H-04a wiring: gauge reads effective depth; counter counts drops.
 	if m, err := socket.RegisterInboundMetrics(func() float64 { return float64(hub.PendingLen()) }, prometheus.DefaultRegisterer); err != nil {
 		log.Printf("metrics: register: %v", err)
