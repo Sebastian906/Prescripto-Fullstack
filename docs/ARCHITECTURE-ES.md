@@ -482,6 +482,14 @@ Contrato de API:
 
 ![Diagrama de Casos de Uso del Chatbot](./images/chatbot-case.svg)
 
+#### 9.1 Clasificación de intents (A-04)
+
+- Las reglas keyword siguen siendo el fallback en `chat/internal/bot/engine.go` (`classify`).
+- Ruta opcional embedding-first (`CHAT_INTENT_EMBED_ENABLED`, default `false`): un `POST /embeddings` OpenAI-compatible por mensaje no exacto, coseno contra prototipos por intent construidos desde anclas sintéticas (`intent_embed_assets/anchors.json`), umbral `CHAT_INTENT_EMBED_THRESHOLD` (default `0.45`). Bajo umbral cae al path keyword.
+- Ledger de cap mensual en `intent_embed_usage` (Mongo), kill switch `CHAT_INTENT_KILL_SWITCH`, rollback = flag `false`.
+- No se usa contenido real de usuarios como training data; nunca se loguea `content`.
+- Detalles: `docs/CHAT-INTENT.md`.
+
 ### Servicios de Infraestructura
 
 #### 10. **Servicio de Cloudinary**

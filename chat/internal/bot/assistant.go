@@ -22,7 +22,7 @@ func (a *Assistant) Answer(ctx context.Context, e *Engine, msg, state string) Re
 	if e == nil {
 		return Response{}
 	}
-	rules := e.Process(msg, state)
+	rules := e.ProcessContext(ctx, msg, state)
 	// Explicit human-support requests are deterministic: a RAG answer must
 	// never replace the handoff status transition.
 	if rules.Metadata.Intent == string(IntentContactAdmin) {
@@ -43,7 +43,7 @@ func (a *Assistant) Answer(ctx context.Context, e *Engine, msg, state string) Re
 	case errors.Is(err, rag.ErrEscalate):
 		// Rules first: escalate to a human only when the rules cannot help.
 		if rules.Metadata.Intent == string(IntentFallback) {
-			return e.Process("contact_admin", state)
+			return e.ProcessContext(ctx, "contact_admin", state)
 		}
 		return rules
 	default:

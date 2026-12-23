@@ -485,6 +485,14 @@ API Contract:
 
 ![Chatbot Use Cases Diagram](./images/chatbot-case.svg)
 
+#### 9.1 Intent classification (A-04)
+
+- Keyword rules remain the fallback in `chat/internal/bot/engine.go` (`classify`).
+- Optional embedding-first path (`CHAT_INTENT_EMBED_ENABLED`, default `false`): one OpenAI-compatible `POST /embeddings` per non-exact message, cosine to per-intent prototypes built from synthetic anchors (`intent_embed_assets/anchors.json`), threshold `CHAT_INTENT_EMBED_THRESHOLD` (default `0.45`). Below threshold falls back to the keyword path.
+- Monthly cap ledger in `intent_embed_usage` (Mongo), kill switch `CHAT_INTENT_KILL_SWITCH`, rollback = flag `false`.
+- No user chat content is used as training data; no `content` is logged.
+- Details: `docs/CHAT-INTENT.md`.
+
 ### Infrastructure Services
 
 #### 10. **Cloudinary Service**

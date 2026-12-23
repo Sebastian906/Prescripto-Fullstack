@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"context"
 	"strings"
 	"unicode"
 )
@@ -42,20 +43,32 @@ type Metadata struct {
 
 type Engine struct {
 	language string
+	embed    *EmbedClassifier
 }
 
 func NewEngine(lang string) *Engine {
+	return NewEngineWithEmbed(lang, nil)
+}
+
+// NewEngineWithEmbed installs the optional embedding-first classifier. A nil
+// classifier keeps the keyword-only path identical to NewEngine.
+func NewEngineWithEmbed(lang string, embed *EmbedClassifier) *Engine {
 	if !IsValidLang(lang) {
 		lang = "en"
 	}
-	return &Engine{language: lang}
+	return &Engine{language: lang, embed: embed}
 }
 
 // Lang reports the engine locale, for user-visible fallback text.
 func (e *Engine) Lang() string { return e.language }
 
 func (e *Engine) Process(userMessage, state string) Response {
-	intent := classify(userMessage, state)
+	return e.ProcessContext(context.Background(), userMessage, state)
+
+}
+
+func (e *Engine) ProcessContext(ctx context.Context, userMessage, state string) Response {
+	intent := e.classifyWithEmbed(ctx, userMessage, state)
 	trans := GetTranslation(e.language)
 
 	switch intent {
@@ -171,6 +184,22 @@ func (e *Engine) Process(userMessage, state string) Response {
 	}
 }
 
+func (e *Engine) classifyWithEmbed(ctx context.Context, msg, state string) Intent {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	raw := normalize(msg)
+	if _, ok := classifyExact(raw); ok {
+		return classify(msg, state)
+	}
+	if e != nil && e.embed != nil && e.embed.Enabled() {
+		if intent, _, ok := e.embed.Classify(ctx, msg, e.language); ok {
+			return intent
+		}
+	}
+	return classify(msg, state)
+}
+
 func (e *Engine) contextualFallback(msg string, trans Translation) string {
 	raw := normalize(msg)
 
@@ -193,33 +222,41 @@ func (e *Engine) contextualFallback(msg string, trans Translation) string {
 	return ""
 }
 
+func classifyExact(raw string) (Intent, bool) {
+	// raw is already normalized: normalize() turns '_' and '-' into spaces.
+	switch raw {
+	case "main menu", "menu", "start", "inicio", "comenzar", "empezar":
+		return IntentGreeting, true
+	case "hello", "hi", "hey", "hola", "buenas", "buenos dias",
+		"good morning", "good afternoon", "good evening":
+		return IntentGreeting, true
+	case "how to book", "book", "booking", "how do i book", "como reservo":
+		return IntentHowToBook, true
+	case "pick doctor", "find doctor", "navigate doctors", "doctors", "medicos":
+		return IntentPickDoctor, true
+	case "slot selection", "slots", "time", "schedule", "slot", "horario", "horarios":
+		return IntentSlotSelection, true
+	case "payment", "pay", "stripe", "cash", "cod", "pago", "pagar":
+		return IntentPayment, true
+	case "cancel appointment", "cancel", "cancelar", "cancelar cita":
+		return IntentCancelAppt, true
+	case "view appointments", "navigate appointments", "my appointments",
+		"appointments", "mis citas", "citas":
+		return IntentViewAppts, true
+	case "doctor profile", "profile", "perfil":
+		return IntentDoctorProfile, true
+	case "contact admin", "human", "administrator", "administrador",
+		"talk to someone", "hablar con alguien":
+		return IntentContactAdmin, true
+	}
+	return "", false
+}
+
 func classify(msg, state string) Intent {
 	raw := normalize(msg)
 
-	switch raw {
-	case "main_menu", "menu", "start", "inicio", "comenzar", "empezar":
-		return IntentGreeting
-	case "hello", "hi", "hey", "hola", "buenas", "buenos dias",
-		"good morning", "good afternoon", "good evening":
-		return IntentGreeting
-	case "how_to_book", "book", "booking", "how do i book", "como reservo":
-		return IntentHowToBook
-	case "pick_doctor", "find_doctor", "navigate_doctors", "doctors", "medicos":
-		return IntentPickDoctor
-	case "slot_selection", "slots", "time", "schedule", "slot", "horario", "horarios":
-		return IntentSlotSelection
-	case "payment", "pay", "stripe", "cash", "cod", "pago", "pagar":
-		return IntentPayment
-	case "cancel_appointment", "cancel", "cancelar", "cancelar cita":
-		return IntentCancelAppt
-	case "view_appointments", "navigate_appointments", "navigate appointments", "my appointments",
-		"appointments", "mis citas", "citas":
-		return IntentViewAppts
-	case "doctor_profile", "profile", "perfil":
-		return IntentDoctorProfile
-	case "contact_admin", "human", "administrator", "administrador",
-		"talk to someone", "hablar con alguien":
-		return IntentContactAdmin
+	if intent, ok := classifyExact(raw); ok {
+		return intent
 	}
 
 	switch {

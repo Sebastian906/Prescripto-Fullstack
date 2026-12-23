@@ -1,12 +1,12 @@
 package config
 
 import (
+	"github.com/joho/godotenv"
 	"log"
 	"os"
 	"strconv"
 	"strings"
 	"time"
-	"github.com/joho/godotenv"
 )
 
 type Config struct {
@@ -30,9 +30,29 @@ type Config struct {
 	LLMPriceOutPerMTok float64
 	RAGCorpusPaths     []string
 	RAGTopK            int
+	// Intent embeddings (API route). Fail-closed: see IntentEmbedEnabled.
+	IntentEmbedOn            bool
+	IntentEmbedKillSwitch    bool
+	IntentEmbedAPIKey        string
+	IntentEmbedBaseURL       string
+	IntentEmbedModel         string
+	IntentEmbedDimensions    int
+	IntentEmbedTimeoutMS     int
+	IntentEmbedMonthlyCapUSD float64
+	IntentEmbedPricePerMTok  float64
+	IntentEmbedThreshold     float64
 }
 
 func Load() *Config {
+	return load(true)
+}
+
+// LoadOptional is for CLI tools (botcheck/embedproto) that do not need JWT.
+func LoadOptional() *Config {
+	return load(false)
+}
+
+func load(requireJWT bool) *Config {
 	for _, path := range []string{".env", "../.env", "../../.env"} {
 		if err := godotenv.Load(path); err == nil {
 			log.Printf("config: loaded %s", path)
@@ -41,28 +61,38 @@ func Load() *Config {
 	}
 
 	cfg := &Config{
-		Port:                getEnv("CHAT_PORT", "4000"),
-		MongoURI:            getEnv("MONGODB_URI", "mongodb://localhost:27017"),
-		MongoDB:             getEnv("CHAT_DB", "prescripto"),
-		JWTSecret:           firstNonEmpty(getEnv("JWT_SECRET_CURRENT", ""), getEnv("JWT_SECRET", "")),
-		JWTSecretPrevious:   getEnv("JWT_SECRET_PREVIOUS", ""),
-		JWTRotationDeadline: getEnv("JWT_ROTATION_DEADLINE", ""),
-		AdminEmail:          getEnv("ADMIN_EMAIL", ""),
-		AdminPassword:       getEnv("ADMIN_PASSWORD", ""),
-		AllowedOrigins:      normalizeOrigins(getEnv("CHAT_ALLOWED_ORIGINS", "")),
-		LLMAPIKey:           getEnv("LLM_API_KEY", ""),
-		LLMModel:            getEnv("LLM_MODEL", ""),
-		LLMBaseURL:          getEnv("LLM_BASE_URL", "https://api.openai.com/v1"),
-		LLMMaxTokens:        getInt("LLM_MAX_TOKENS", 300),
-		LLMTimeoutMS:        getInt("LLM_TIMEOUT_MS", 2500),
-		LLMMonthlyCapUSD:    getFloat("LLM_MONTHLY_CAP_USD", 0),
-		LLMPriceInPerMTok:   getFloat("LLM_PRICE_IN_PER_MTOK", 0),
-		LLMPriceOutPerMTok:  getFloat("LLM_PRICE_OUT_PER_MTOK", 0),
-		RAGCorpusPaths:      splitList(getEnv("RAG_CORPUS_PATHS", "../docs/USER_MANUAL.md")),
-		RAGTopK:             getInt("RAG_TOP_K", 4),
+		Port:                     getEnv("CHAT_PORT", "4000"),
+		MongoURI:                 getEnv("MONGODB_URI", "mongodb://localhost:27017"),
+		MongoDB:                  getEnv("CHAT_DB", "prescripto"),
+		JWTSecret:                firstNonEmpty(getEnv("JWT_SECRET_CURRENT", ""), getEnv("JWT_SECRET", "")),
+		JWTSecretPrevious:        getEnv("JWT_SECRET_PREVIOUS", ""),
+		JWTRotationDeadline:      getEnv("JWT_ROTATION_DEADLINE", ""),
+		AdminEmail:               getEnv("ADMIN_EMAIL", ""),
+		AdminPassword:            getEnv("ADMIN_PASSWORD", ""),
+		AllowedOrigins:           normalizeOrigins(getEnv("CHAT_ALLOWED_ORIGINS", "")),
+		LLMAPIKey:                getEnv("LLM_API_KEY", ""),
+		LLMModel:                 getEnv("LLM_MODEL", ""),
+		LLMBaseURL:               getEnv("LLM_BASE_URL", "https://api.openai.com/v1"),
+		LLMMaxTokens:             getInt("LLM_MAX_TOKENS", 300),
+		LLMTimeoutMS:             getInt("LLM_TIMEOUT_MS", 2500),
+		LLMMonthlyCapUSD:         getFloat("LLM_MONTHLY_CAP_USD", 0),
+		LLMPriceInPerMTok:        getFloat("LLM_PRICE_IN_PER_MTOK", 0),
+		LLMPriceOutPerMTok:       getFloat("LLM_PRICE_OUT_PER_MTOK", 0),
+		RAGCorpusPaths:           splitList(getEnv("RAG_CORPUS_PATHS", "../docs/USER_MANUAL.md")),
+		RAGTopK:                  getInt("RAG_TOP_K", 4),
+		IntentEmbedOn:            getBool("CHAT_INTENT_EMBED_ENABLED", false),
+		IntentEmbedKillSwitch:    getBool("CHAT_INTENT_KILL_SWITCH", false),
+		IntentEmbedAPIKey:        getEnv("CHAT_INTENT_EMBED_API_KEY", ""),
+		IntentEmbedBaseURL:       getEnv("CHAT_INTENT_EMBED_BASE_URL", "https://api.openai.com/v1"),
+		IntentEmbedModel:         getEnv("CHAT_INTENT_EMBED_MODEL", "text-embedding-3-small"),
+		IntentEmbedDimensions:    getInt("CHAT_INTENT_EMBED_DIMENSIONS", 0),
+		IntentEmbedTimeoutMS:     getInt("CHAT_INTENT_EMBED_TIMEOUT_MS", 800),
+		IntentEmbedMonthlyCapUSD: getFloat("CHAT_INTENT_EMBED_MONTHLY_CAP_USD", 0),
+		IntentEmbedPricePerMTok:  getFloat("CHAT_INTENT_EMBED_PRICE_PER_MTOK", 0),
+		IntentEmbedThreshold:     getFloat("CHAT_INTENT_EMBED_THRESHOLD", 0.45),
 	}
 
-	if cfg.JWTSecret == "" {
+	if requireJWT && cfg.JWTSecret == "" {
 		log.Fatal("config: JWT_SECRET_CURRENT or JWT_SECRET must be set")
 	}
 
@@ -80,14 +110,14 @@ func firstNonEmpty(vals ...string) string {
 
 // normalizeOrigins trims, drops empties (trailing commas), keeps exact-match semantics.
 func normalizeOrigins(raw string) []string {
-	parts := strings.Split(raw, ",");
-	out := make([]string, 0, len(parts));
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t);
+			out = append(out, t)
 		}
 	}
-	return out;
+	return out
 }
 
 // LLMEnabled is fail-closed: the LLM runs only with a key, a model, both
@@ -105,6 +135,25 @@ func (c *Config) LLMTimeout() time.Duration {
 		return 2500 * time.Millisecond
 	}
 	return time.Duration(c.LLMTimeoutMS) * time.Millisecond
+}
+
+// IntentEmbedEnabled is fail-closed: the embeddings path runs only when the
+// feature flag is on, the kill switch is off, and key/model/base URL/cap/price
+// are all configured. Anything missing means keyword-only.
+func (c *Config) IntentEmbedEnabled() bool {
+	if c == nil {
+		return false
+	}
+	return c.IntentEmbedOn && !c.IntentEmbedKillSwitch &&
+		c.IntentEmbedAPIKey != "" && c.IntentEmbedModel != "" && c.IntentEmbedBaseURL != "" &&
+		c.IntentEmbedMonthlyCapUSD > 0 && c.IntentEmbedPricePerMTok > 0
+}
+
+func (c *Config) IntentEmbedTimeout() time.Duration {
+	if c == nil || c.IntentEmbedTimeoutMS <= 0 {
+		return 800 * time.Millisecond
+	}
+	return time.Duration(c.IntentEmbedTimeoutMS) * time.Millisecond
 }
 
 func splitList(raw string) []string {
@@ -141,4 +190,16 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func getBool(key string, fallback bool) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	switch v {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
