@@ -35,11 +35,34 @@ func TestCalibrationHarness(t *testing.T) {
 	if rep.Confusion[string(pred.Band)][string(pred.Band)] != 1 {
 		t.Fatalf("confusion matrix missing prediction: %+v", rep.Confusion)
 	}
+	if rep.Kappa != nil {
+		t.Fatalf("Kappa = %v, want undefined when denominator is zero", *rep.Kappa)
+	}
 	md := rep.Markdown()
-	for _, want := range []string{"DEMO-ONLY", "Reliability bins", "Confusion matrix", "ECE", "Brier"} {
+	for _, want := range []string{"DEMO-ONLY", "Reliability bins", "Confusion matrix", "ECE", "Brier", "Cohen's kappa (predicted vs label): N/A"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown missing %q", want)
 		}
+	}
+}
+
+func TestCalibrationKappaDefinedWhenDenominatorNonZero(t *testing.T) {
+	samples := []Sample{
+		{Categories: []Category{CategoryFever, CategoryCough}, Label: BandRoutine},
+		{Categories: []Category{CategoryChestPain}, Label: BandSelfCare},
+	}
+	rep, err := Calibrate(samples, "DEMO-ONLY")
+	if err != nil {
+		t.Fatalf("Calibrate: %v", err)
+	}
+	if rep.Kappa == nil {
+		t.Fatal("Kappa should be defined when pe != 1")
+	}
+	if math.IsNaN(*rep.Kappa) || math.IsInf(*rep.Kappa, 0) {
+		t.Fatalf("Kappa = %v, want finite value", *rep.Kappa)
+	}
+	if strings.Contains(rep.Markdown(), "predicted vs label): N/A") {
+		t.Fatal("defined kappa must not render as N/A")
 	}
 }
 

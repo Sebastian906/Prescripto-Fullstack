@@ -2,19 +2,37 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/triage"
 )
 
+const (
+	demoInputPath      = "testdata/triage_demo_samples.jsonl"
+	demoDatasetVersion = "DEMO-ONLY"
+)
+
 func main() {
-	input := flag.String("input", "testdata/triage_demo_samples.jsonl", "JSONL file with {categories:[...],label:<band>} rows")
-	dataset := flag.String("dataset", "DEMO-ONLY", "dataset version recorded in the report")
+	input := flag.String("input", demoInputPath, "JSONL file with {categories:[...],label:<band>} rows")
+	dataset := flag.String("dataset", demoDatasetVersion, "dataset version recorded in the report")
 	out := flag.String("out", "", "output Markdown path (default stdout)")
 	flag.Parse()
+
+	inputSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "input" {
+			inputSet = true
+		}
+	})
+	if err := validateDatasetInput(*dataset, *input, inputSet); err != nil {
+		fmt.Fprintf(os.Stderr, "triagecalib: %v\n", err)
+		os.Exit(2)
+	}
 
 	raw, err := os.ReadFile(*input)
 	if err != nil {
@@ -48,4 +66,26 @@ func main() {
 		fmt.Fprintf(os.Stderr, "triagecalib: write output: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func validateDatasetInput(dataset, input string, inputSet bool) error {
+	if dataset == demoDatasetVersion {
+		return nil
+	}
+	if !inputSet {
+		return errors.New("-dataset other than DEMO-ONLY requires an explicit -input")
+	}
+	if sameFile(input, demoInputPath) {
+		return errors.New("bundled demo samples must be reported as DEMO-ONLY")
+	}
+	return nil
+}
+
+func sameFile(a, b string) bool {
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+	if aerr == nil && berr == nil {
+		return os.SameFile(ai, bi)
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }

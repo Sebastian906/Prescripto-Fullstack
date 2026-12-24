@@ -78,14 +78,28 @@ de pacientes.
 
 ```bash
 cd chat
+mkdir -p ../ml/reports
 go run ./cmd/triagecalib -input testdata/triage_demo_samples.jsonl -dataset DEMO-ONLY
 go run ./cmd/triagecalib -input <approved.jsonl> -dataset <dataset-version> -out ../ml/reports/triage_calibration_v0.1.0.md
 ```
+
+`triagecalib` usa `os.WriteFile` y no crea directorios padre; crea
+`../ml/reports` primero. Un `-dataset` distinto de `DEMO-ONLY` exige `-input`
+explícito, y el fixture demo incluido siempre debe reportarse como `DEMO-ONLY`.
 
 `testdata/triage_demo_samples.jsonl` son datos sintéticos de demostración.
 Cualquier reporte generado con ellos es **DEMO-ONLY** y no respalda despliegue.
 Plantilla: `chat/docs/triage/CALIBRATION_TEMPLATE-ES.md`. Ruta de reporte real:
 `ml/reports/triage_calibration_v0.1.0.md`.
+
+## Límite de validación para el despliegue
+
+La calibración por categorías no valida el extractor mensaje -> categoría ni el
+consejo renderizado. Antes de abrir las compuertas, probar el límite de
+extracción con negaciones explícitas, incertidumbre y contracciones (por
+ejemplo `No chest pain`, `no responde`, `can't breathe`) y verificar que la ruta
+activa nunca presente un síntoma negado como urgencia positiva. Mantener las
+compuertas cerradas hasta registrar esta validación y la firma clínica.
 
 ## Dataset
 

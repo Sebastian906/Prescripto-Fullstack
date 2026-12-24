@@ -43,8 +43,13 @@ appointments are scheduling records, not triage labels.
 
 ```bash
 cd chat
+mkdir -p ../ml/reports
 go run ./cmd/triagecalib -input <approved.jsonl> -dataset <dataset-version> -out ../ml/reports/triage_calibration_v0.1.0.md
 ```
+
+`os.WriteFile` does not create parent directories, so create `../ml/reports`
+before running the report command. The bundled demo fixture must remain
+reported as `DEMO-ONLY`.
 
 Generate the calibration report, obtain clinician sign-off in
 `chat/docs/triage/CLINICIAN_SIGN_OFF.md`, then decide whether to open the

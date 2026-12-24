@@ -38,3 +38,15 @@ func TestTriageHookActiveAppendsHandoff(t *testing.T) {
 		t.Fatalf("triage text must never include doses: %q", resp.Text)
 	}
 }
+
+func TestTriageHookActiveSkipsDeniedSymptom(t *testing.T) {
+	triage.SetGate(func() bool { return true })
+	t.Cleanup(func() { triage.SetGate(nil) })
+	for _, msg := range []string{"No chest pain", "No tengo dolor de pecho"} {
+		resp := NewEngine("en").Process(msg, "awaiting_topic")
+		lower := strings.ToLower(resp.Text)
+		if strings.Contains(lower, "priority suggestion") || strings.Contains(lower, "administrator") {
+			t.Fatalf("denied symptom must not trigger triage advice for %q: %q", msg, resp.Text)
+		}
+	}
+}

@@ -42,8 +42,12 @@ agenda, no etiquetas de triage.
 
 ```bash
 cd chat
+mkdir -p ../ml/reports
 go run ./cmd/triagecalib -input <approved.jsonl> -dataset <dataset-version> -out ../ml/reports/triage_calibration_v0.1.0.md
 ```
+
+`os.WriteFile` no crea directorios padre; crea `../ml/reports` antes de ejecutar
+el reporte. El fixture demo incluido siempre debe reportarse como `DEMO-ONLY`.
 
 Obtener la firma en `chat/docs/triage/CLINICIAN_SIGN_OFF-ES.md` y luego decidir
 si se abren las compuertas (`CHAT_TRIAGE_ENABLED`, `ML_FEATURE_STORE_ENABLED`,

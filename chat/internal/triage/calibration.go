@@ -28,8 +28,9 @@ type Report struct {
 	N              int
 	ECE            float64
 	Brier          float64
-	Kappa          float64
-	Bins           []Bin
+	// Kappa is nil when the denominator is zero (undefined agreement).
+	Kappa *float64
+	Bins  []Bin
 	// Confusion is label -> predicted band -> count.
 	Confusion map[string]map[string]int
 }
@@ -106,9 +107,10 @@ func Calibrate(samples []Sample, datasetVersion string) (Report, error) {
 	for _, b := range bandOrder {
 		pe += (float64(predCount[b]) / n) * (float64(labelCount[b]) / n)
 	}
-	kappa := 1.0
-	if 1-pe != 0 {
-		kappa = (po - pe) / (1 - pe)
+	var kappa *float64
+	if denom := 1 - pe; denom != 0 {
+		v := (po - pe) / denom
+		kappa = &v
 	}
 
 	return Report{
@@ -133,7 +135,11 @@ func (r Report) Markdown() string {
 	fmt.Fprintf(&b, "- N: %d\n", r.N)
 	fmt.Fprintf(&b, "- ECE: %.4f\n", r.ECE)
 	fmt.Fprintf(&b, "- Brier (confidence vs correctness): %.4f\n", r.Brier)
-	fmt.Fprintf(&b, "- Cohen's kappa (predicted vs label): %.4f\n\n", r.Kappa)
+	if r.Kappa == nil {
+		fmt.Fprintf(&b, "- Cohen's kappa (predicted vs label): N/A\n\n")
+	} else {
+		fmt.Fprintf(&b, "- Cohen's kappa (predicted vs label): %.4f\n\n", *r.Kappa)
+	}
 
 	fmt.Fprintf(&b, "## Reliability bins\n\n")
 	fmt.Fprintf(&b, "| Bin | Count | Mean confidence | Accuracy |\n|---|---:|---:|---:|\n")

@@ -77,14 +77,28 @@ fallback text is replaced by a band hint plus the localized admin-handoff offer.
 
 ```bash
 cd chat
+mkdir -p ../ml/reports
 go run ./cmd/triagecalib -input testdata/triage_demo_samples.jsonl -dataset DEMO-ONLY
 go run ./cmd/triagecalib -input <approved.jsonl> -dataset <dataset-version> -out ../ml/reports/triage_calibration_v0.1.0.md
 ```
+
+`triagecalib` uses `os.WriteFile` and does not create parent directories; create
+`../ml/reports` first. A non-demo `-dataset` requires an explicit `-input`, and
+the bundled demo fixture must always be reported as `DEMO-ONLY`.
 
 `testdata/triage_demo_samples.jsonl` is synthetic demo data only. Reports from
 it are **DEMO-ONLY** and cannot support deployment. Report template:
 `chat/docs/triage/CALIBRATION_TEMPLATE.md`; target path for a real report:
 `ml/reports/triage_calibration_v0.1.0.md`.
+
+## Rollout validation boundary
+
+Category-level calibration does not validate the message-to-category extractor
+or the rendered advice. Before opening the gates, test the extraction boundary
+with explicit denials, uncertainty and contractions (for example `No chest
+pain`, `no responde`, `can't breathe`) and verify that the active response path
+never presents a denied symptom as positive urgency. Keep the gates closed
+until this boundary check and clinician sign-off are recorded.
 
 ## Dataset status
 
