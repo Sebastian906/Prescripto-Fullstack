@@ -14,6 +14,7 @@ import (
 	chatMiddleware "github.com/Sebastian906/Prescripto-Fullstack/chat/internal/middleware"
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/repository"
 	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/socket"
+	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/triage"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -25,6 +26,9 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// Fail-closed triage gate: CHAT_TRIAGE_ENABLED + ML_FEATURE_STORE_ENABLED
+	// + valid CHAT_TRIAGE_DEADLINE. Default leaves the hook a no-op.
+	triage.SetGate(cfg.TriageActive)
 
 	repo, err := repository.New(cfg.MongoURI, cfg.MongoDB)
 	if err != nil {

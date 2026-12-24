@@ -177,6 +177,11 @@ func (e *Engine) ProcessContext(ctx context.Context, userMessage, state string) 
 		if contextualHint := e.contextualFallback(userMessage, trans); contextualHint != "" {
 			fallbackText = contextualHint
 		}
+		// Gated triage hook: no-op unless CHAT_TRIAGE_ENABLED,
+		// ML_FEATURE_STORE_ENABLED and a valid CHAT_TRIAGE_DEADLINE are set.
+		if triageText, ok := e.triageFallback(ctx, userMessage, trans); ok {
+			fallbackText = triageText
+		}
 		return Response{
 			Text:      fallbackText,
 			Options:   e.mainMenu(trans),

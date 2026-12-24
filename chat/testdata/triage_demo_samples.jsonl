@@ -1,0 +1,10 @@
+{"categories":["chest_pain","dyspnea"],"label":"emergency"}
+{"categories":["dyspnea","fever"],"label":"urgent"}
+{"categories":["fever","cough"],"label":"routine"}
+{"categories":["rash"],"label":"self_care"}
+{"categories":["diarrhea","abdominal_pain"],"label":"routine"}
+{"categories":["headache","dizziness"],"label":"urgent"}
+{"categories":["injury_trauma","abdominal_pain"],"label":"urgent"}
+{"categories":["cough"],"label":"self_care"}
+{"categories":["mental_status_change"],"label":"emergency"}
+{"categories":["nausea_vomiting","fever"],"label":"routine"}

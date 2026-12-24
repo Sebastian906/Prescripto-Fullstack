@@ -21,6 +21,11 @@ type Translation struct {
 	FallbackCancelHint  string
 	FallbackHelpHint    string
 	FallbackIssueHint   string
+	TriageSelfCareHint  string
+	TriageRoutineHint   string
+	TriageUrgentHint    string
+	TriageEmergencyHint string
+	TriageHandoffHint   string
 
 	// Etiquetas de botones
 	PickDoctorBtn     string
@@ -94,6 +99,11 @@ var translationEN = Translation{
 	FallbackCancelHint:  "Looking to cancel? Head over to My Appointments, find the booking, and hit Cancel. The slot will be freed up immediately.",
 	FallbackHelpHint:    "Happy to help! Here are the main things I can assist you with. If you need a real person, you can also reach our admin team directly.",
 	FallbackIssueHint:   "Sorry to hear you're running into trouble. If something isn't working as expected, I can connect you with an administrator who can sort it out.",
+	TriageSelfCareHint:  "Your symptoms may be manageable with self-care, but this is only a priority suggestion.",
+	TriageRoutineHint:   "Your symptoms may be suitable for a routine appointment, but this is only a priority suggestion.",
+	TriageUrgentHint:    "Your symptoms may need to be seen sooner, but this is only a priority suggestion.",
+	TriageEmergencyHint: "Your symptoms may need urgent attention. This is only a priority suggestion, not a diagnosis.",
+	TriageHandoffHint:   "You can ask to speak with an administrator at any time.",
 
 	// Buttons
 	PickDoctorBtn:     "Pick a Doctor",
@@ -167,6 +177,11 @@ var translationES = Translation{
 	FallbackCancelHint:  "¿Quieres cancelar? Ve a Mis Citas, encuentra la reserva y pulsa Cancelar. El horario se liberará de inmediato.",
 	FallbackHelpHint:    "¡Con gusto te ayudo! Aquí están las principales cosas que puedo hacer por ti. Si prefieres hablar con una persona, también puedes contactar a nuestro equipo de administración.",
 	FallbackIssueHint:   "Lamento que estés teniendo problemas. Si algo no funciona como debería, puedo conectarte con un administrador que podrá resolverlo.",
+	TriageSelfCareHint:  "Tus síntomas podrían manejarse con cuidado en casa, pero esto es solo una sugerencia de prioridad.",
+	TriageRoutineHint:   "Tus síntomas podrían ser adecuados para una cita rutinaria, pero esto es solo una sugerencia de prioridad.",
+	TriageUrgentHint:    "Tus síntomas podrían requerir atención más pronto, pero esto es solo una sugerencia de prioridad.",
+	TriageEmergencyHint: "Tus síntomas podrían requerir atención urgente. Esto es solo una sugerencia de prioridad, no un diagnóstico.",
+	TriageHandoffHint:   "Puedes pedir hablar con un administrador en cualquier momento.",
 
 	// Botones
 	PickDoctorBtn:     "Elige un Médico",
