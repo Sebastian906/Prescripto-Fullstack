@@ -41,6 +41,10 @@ type Config struct {
 	IntentEmbedMonthlyCapUSD float64
 	IntentEmbedPricePerMTok  float64
 	IntentEmbedThreshold     float64
+	// Bayesian urgency triage (gated, deferred). Fail-closed: see TriageActive.
+	ChatTriageEnabled     bool
+	ChatTriageDeadline    string
+	MLFeatureStoreEnabled bool
 }
 
 func Load() *Config {
@@ -90,6 +94,9 @@ func load(requireJWT bool) *Config {
 		IntentEmbedMonthlyCapUSD: getFloat("CHAT_INTENT_EMBED_MONTHLY_CAP_USD", 0),
 		IntentEmbedPricePerMTok:  getFloat("CHAT_INTENT_EMBED_PRICE_PER_MTOK", 0),
 		IntentEmbedThreshold:     getFloat("CHAT_INTENT_EMBED_THRESHOLD", 0.695),
+		ChatTriageEnabled:        getBool("CHAT_TRIAGE_ENABLED", false),
+		ChatTriageDeadline:       getEnv("CHAT_TRIAGE_DEADLINE", ""),
+		MLFeatureStoreEnabled:    getBool("ML_FEATURE_STORE_ENABLED", false),
 	}
 
 	if requireJWT && cfg.JWTSecret == "" {
@@ -154,6 +161,25 @@ func (c *Config) IntentEmbedTimeout() time.Duration {
 		return 800 * time.Millisecond
 	}
 	return time.Duration(c.IntentEmbedTimeoutMS) * time.Millisecond
+}
+
+// TriageActive is fail-closed: the probabilistic urgency module stays inert
+// unless CHAT_TRIAGE_ENABLED=true, ML_FEATURE_STORE_ENABLED=true and
+// CHAT_TRIAGE_DEADLINE is a valid RFC3339 timestamp not yet passed.
+func (c *Config) TriageActive() bool {
+	return c.TriageActiveAt(time.Now())
+}
+
+// TriageActiveAt is the deterministic form used by tests and gates.
+func (c *Config) TriageActiveAt(now time.Time) bool {
+	if c == nil || !c.ChatTriageEnabled || !c.MLFeatureStoreEnabled {
+		return false
+	}
+	deadline, err := time.Parse(time.RFC3339, c.ChatTriageDeadline)
+	if err != nil {
+		return false
+	}
+	return !now.After(deadline)
 }
 
 func splitList(raw string) []string {
