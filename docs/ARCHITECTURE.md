@@ -241,12 +241,11 @@ Dependencies:
 API Contract:
 ├── POST /auth/register
 ├── POST /auth/login
-├── POST /auth/forgot-password
+├── GET  /auth/{google|facebook|microsoft|twitter}
+├── GET  /auth/{google|facebook|microsoft|twitter}/callback
+├── POST /auth/request-password-reset
 ├── POST /auth/reset-password
-├── POST /auth/refresh-token
-├── POST /auth/google
-├── POST /auth/facebook
-└── POST /auth/logout
+└── POST /auth/direct-reset-password
 ```
 
 #### 2. **Users Service**

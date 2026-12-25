@@ -81,8 +81,8 @@ La plataforma está construida con un stack tecnológico moderno, que incluye un
 - **Passport** 0.7.0 - Middleware de autenticación
   - Google OAuth 2.0
   - Facebook OAuth
-  - Microsoft OAuth (opcional)
-  - Twitter OAuth (opcional)
+  - Microsoft OAuth 2.0
+  - Twitter/X OAuth 2.0 (PKCE)
 - **Swagger** 11.2.6 - Documentación de API
 - **Cloudinary** 2.9.0 - Hosting de imágenes y CDN
 - **Stripe** 20.4.1 - Procesamiento de pagos
@@ -438,10 +438,10 @@ Endponts de API Clave:
 ### Autenticación
 - `POST /auth/register` - Registro de usuario
 - `POST /auth/login` - Inicio de sesión
-- `POST /auth/forgot-password` - Solicitar restablecimiento de contraseña
+- `POST /auth/request-password-reset` - Solicitar restablecimiento de contraseña
 - `POST /auth/reset-password` - Restablecer contraseña
-- `POST /auth/google` - OAuth de Google
-- `POST /auth/facebook` - OAuth de Facebook
+- `GET /auth/{google|facebook|microsoft|twitter}` - Iniciar sesión OAuth (Google, Facebook, Microsoft, Twitter/X)
+- `GET /auth/{google|facebook|microsoft|twitter}/callback` - Callback OAuth (redirige al frontend)
 
 ### Doctores
 - `GET /doctors` - Listar todos los doctores

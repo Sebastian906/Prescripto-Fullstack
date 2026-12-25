@@ -81,8 +81,8 @@ The platform is built with a modern technology stack, featuring a React-based fr
 - **Passport** 0.7.0 - Authentication middleware
   - Google OAuth 2.0
   - Facebook OAuth
-  - Microsoft OAuth (optional)
-  - Twitter OAuth (optional)
+  - Microsoft OAuth 2.0
+  - Twitter/X OAuth 2.0 (PKCE)
 - **Swagger** 11.2.6 - API documentation
 - **Cloudinary** 2.9.0 - Image hosting and CDN
 - **Stripe** 20.4.1 - Payment processing
@@ -438,10 +438,10 @@ Key API Endpoints:
 ### Authentication
 - `POST /auth/register` - User registration
 - `POST /auth/login` - User login
-- `POST /auth/forgot-password` - Request password reset
+- `POST /auth/request-password-reset` - Request password reset
 - `POST /auth/reset-password` - Reset password
-- `POST /auth/google` - Google OAuth
-- `POST /auth/facebook` - Facebook OAuth
+- `GET /auth/{google|facebook|microsoft|twitter}` - Start OAuth login (Google, Facebook, Microsoft, Twitter/X)
+- `GET /auth/{google|facebook|microsoft|twitter}/callback` - OAuth callback (redirects to the frontend)
 
 ### Doctors
 - `GET /doctors` - List all doctors

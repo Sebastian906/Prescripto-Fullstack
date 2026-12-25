@@ -5,8 +5,8 @@ import { ConfigModule } from '@nestjs/config';
 import { UsersModule } from 'src/users/users.module';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { FacebookStrategy } from './strategies/facebook.strategy';
-// import { MicrosoftStrategy } from './strategies/microsoft.strategy';
-// import { TwitterStrategy } from './strategies/twitter.strategy';
+import { MicrosoftStrategy } from './strategies/microsoft.strategy';
+import { TwitterStrategy } from './strategies/twitter.strategy';
 import { PasswordResetService } from './password-reset.service';
 import { DoctorsModule } from 'src/doctors/doctors.module';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -33,9 +33,9 @@ import { Doctor, DoctorSchema } from 'src/doctors/schemas/doctor.schema';
   providers: [
     GoogleStrategy,
     FacebookStrategy,
+    MicrosoftStrategy,
+    TwitterStrategy,
     PasswordResetService,
-    //    MicrosoftStrategy,
-    //    TwitterStrategy,
   ],
 })
 export class AuthModule {}

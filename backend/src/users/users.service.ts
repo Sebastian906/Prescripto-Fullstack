@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -23,6 +24,8 @@ export class UsersService {
     private readonly configService: ConfigService,
     private readonly cloudinaryService: CloudinaryService,
   ) {}
+
+  private readonly logger = new Logger(UsersService.name);
 
   // Private helpers
   private signToken(userId: string): string {
@@ -107,7 +110,14 @@ export class UsersService {
     image?: string;
     provider: string;
   }): Promise<{ success: boolean; token: string }> {
-    const { name, email, image } = profile;
+    const { name, email, image, provider } = profile;
+
+    // Evita crear cuentas con email vacío (X sin users.email, MS sin mail/UPN,
+    // Facebook sin email verificado, etc.). Aplica a todos los proveedores.
+    if (!email) {
+      this.logger.warn(`OAuth ${provider} login without email`);
+      return { success: false, token: '' };
+    }
 
     let user = await this.userModel.findOne({ email });
 
@@ -118,6 +128,8 @@ export class UsersService {
         image: image ?? '',
       });
     }
+
+    this.logger.log(`OAuth ${provider} login successful for user: ${user._id}`);
 
     return { success: true, token: this.signToken(user._id.toString()) };
   }

@@ -146,7 +146,7 @@ This section covers creating an account, signing in and keeping your profile up 
 
 ### OAuth Authentication
 
-Prescripto also supports quick registration using social media accounts:
+Prescripto also supports quick registration using Google, Facebook, Microsoft, or Twitter/X:
 
 **Google Login:**
 1. Click "Login with Google"
@@ -159,6 +159,25 @@ Prescripto also supports quick registration using social media accounts:
 2. Select your Facebook account
 3. Grant permissions
 4. Your account is created and you're logged in
+
+**Microsoft Login:**
+1. Click "Login with Microsoft"
+2. Select your Microsoft account (Outlook, Hotmail, or work account)
+3. Accept the permission to share your profile and email
+4. Your account is created and you're logged in
+
+**Twitter/X Login:**
+1. Click "Login with Twitter/X"
+2. Sign in to X and authorize the app
+3. Accept the profile and email read permissions
+4. Your account is created and you're logged in
+
+**Permissions & Privacy:**
+- The consent screen is hosted by the provider (Google, Facebook, Microsoft, or X); Prescripto only receives your name, email, and public profile picture.
+- We never ask to read your messages, post on your behalf, or access your email or contacts.
+- We do not store your social media passwords or access tokens.
+- Accounts are linked by email: if you already have an account with that email, you are signed into it.
+- You can revoke access anytime from your provider's security settings.
 
 **Benefits of OAuth:**
 - Quick registration without creating a new password
@@ -562,7 +581,7 @@ The following examples show how patients use Prescripto for common tasks.
 **Scenario:** New patient wanting to book a heart check-up
 
 **Steps:**
-1. Register a new account using email or Google
+1. Register a new account using email or a social provider (Google, Facebook, Microsoft, or Twitter/X)
 2. Complete your profile with personal information
 3. Navigate to Doctors section
 4. Search or filter for "Cardiology" specialists
@@ -762,8 +781,11 @@ Answers to frequently asked questions about accounts, doctors, payments and priv
 
 ### Account and Authentication
 
-**Q: Is it safe to create an account with Google/Facebook?**
-A: Yes, OAuth authentication is secure and industry-standard. We do not store your social media passwords.
+**Q: Is it safe to create an account with Google, Facebook, Microsoft, or Twitter/X?**
+A: Yes, OAuth authentication is secure and industry-standard. We do not store your social media passwords or access tokens.
+
+**Q: What can Prescripto see when I authorize my Microsoft or Twitter/X account?**
+A: Only your name, email address, and public profile picture. Microsoft is asked for the `user.read` scope and X for read-only scopes (`tweet.read`, `users.read`, `users.email`); we cannot read your messages, post on your behalf, or access your email. You can revoke access anytime from your provider's security settings.
 
 **Q: Can I have multiple accounts?**
 A: Each person should have one account. Multiple accounts with the same information may be merged.

@@ -1,36 +1,52 @@
-// import { Injectable } from '@nestjs/common';
-// import { ConfigService } from '@nestjs/config';
-// import { PassportStrategy } from '@nestjs/passport';
-// import { Strategy, IProfile, VerifyCallback } from 'passport-microsoft';
-// import { UsersService } from 'src/users/users.service';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PassportStrategy } from '@nestjs/passport';
+import { Strategy } from 'passport-microsoft';
+import { UsersService } from 'src/users/users.service';
 
-// @Injectable()
-// export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
-//     constructor(
-//         configService: ConfigService,
-//         private readonly usersService: UsersService,
-//     ) {
-//         super({
-//             clientID: configService.get<string>('MICROSOFT_CLIENT_ID'),
-//             clientSecret: configService.get<string>('MICROSOFT_CLIENT_SECRET'),
-//             callbackURL: configService.get<string>('MICROSOFT_CALLBACK_URL'),
-//             scope: ['user.read'],
-//         });
-//     }
+// passport-microsoft no publica tipos; declaramos lo que realmente usamos.
+type MicrosoftProfile = {
+  displayName?: string;
+  name?: { givenName?: string; familyName?: string };
+  emails?: { value?: string }[];
+};
 
-//     async validate(
-//         _accessToken: string,
-//         _refreshToken: string,
-//         profile: IProfile,
-//         done: VerifyCallback,
-//     ): Promise<void> {
-//         const result = await this.usersService.loginOAuth({
-//             name: profile.displayName ?? '',
-//             email: profile.emails?.[0]?.value ?? '',
-//             image: profile.photos?.[0]?.value,
-//             provider: 'microsoft',
-//         });
+@Injectable()
+export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
+  constructor(
+    configService: ConfigService,
+    private readonly usersService: UsersService,
+  ) {
+    super({
+      clientID: configService.get<string>('MICROSOFT_CLIENT_ID')!,
+      clientSecret: configService.get<string>('MICROSOFT_CLIENT_SECRET')!,
+      callbackURL: configService.get<string>('MICROSOFT_CALLBACK_URL')!,
+      scope: ['user.read'],
+      // Cuentas personales suelen no traer `mail` en Graph; agrega el UPN
+      // (su email real) al array `emails`.
+      addUPNAsEmail: true,
+    });
+  }
 
-//         done(null, result);
-//     }
-// }
+  async validate(
+    _accessToken: string,
+    _refreshToken: string,
+    profile: MicrosoftProfile,
+    done: (err: unknown, user?: unknown) => void,
+  ): Promise<void> {
+    const name =
+      profile.displayName?.trim() ||
+      [profile.name?.givenName, profile.name?.familyName]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
+    const result = await this.usersService.loginOAuth({
+      name,
+      email: profile.emails?.[0]?.value ?? '',
+      provider: 'microsoft',
+    });
+
+    done(null, result);
+  }
+}
