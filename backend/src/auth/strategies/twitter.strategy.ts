@@ -1,63 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
-import { randomBytes } from 'node:crypto';
 import {
   ProfileWithMetaData,
   Strategy,
 } from '@superfaceai/passport-twitter-oauth2';
 import { UsersService } from 'src/users/users.service';
-
-const STATE_TTL_MS = 10 * 60 * 1000;
-const MAX_PENDING = 10_000;
-
-// store PKCE en memoria por proceso. Si escalas a varias instancias,
-// reemplaza por express-session/Redis (StateStore de passport-oauth2).
-const pkceStateStore = {
-  pending: new Map<string, { verifier: string; expiresAt: number }>(),
-
-  store(
-    _req: unknown,
-    verifier: string,
-    _state: unknown,
-    _meta: unknown,
-    cb: (err: Error | null, handle?: string) => void,
-  ) {
-    if (this.pending.size >= MAX_PENDING) {
-      this.pending.delete(this.pending.keys().next().value as string);
-    }
-    const handle = randomBytes(24).toString('hex');
-    this.pending.set(handle, {
-      verifier,
-      expiresAt: Date.now() + STATE_TTL_MS,
-    });
-    cb(null, handle);
-  },
-
-  verify(
-    _req: unknown,
-    handle: string,
-    _meta: unknown,
-    cb: (
-      err: Error | null,
-      ok: string | boolean,
-      info?: { message: string },
-    ) => void,
-  ) {
-    const entry = handle ? this.pending.get(handle) : undefined;
-    if (handle) this.pending.delete(handle);
-    if (!entry || entry.expiresAt < Date.now()) {
-      return cb(null, false, { message: 'Invalid or expired OAuth state' });
-    }
-    cb(null, entry.verifier);
-  },
-};
+import { OAuthStateService } from '../oauth-state.service';
 
 @Injectable()
 export class TwitterStrategy extends PassportStrategy(Strategy, 'twitter') {
   constructor(
     configService: ConfigService,
     private readonly usersService: UsersService,
+    oauthStateService: OAuthStateService,
   ) {
     super({
       clientType: 'confidential',
@@ -69,8 +25,9 @@ export class TwitterStrategy extends PassportStrategy(Strategy, 'twitter') {
       userProfileURL:
         'https://api.x.com/2/users/me?user.fields=profile_image_url,confirmed_email',
       scope: ['tweet.read', 'users.read', 'users.email'],
-      // superface fuerza pkce+state; este objeto evita exigir sesiones.
-      store: pkceStateStore as any,
+      // superface fuerza pkce+state; el store persiste el verifier en Mongo
+      // y lo liga al navegador que inicio el login.
+      store: oauthStateService.createStore('twitter') as any,
     });
   }
 

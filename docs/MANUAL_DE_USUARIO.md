@@ -165,7 +165,8 @@ Prescripto también soporta registro rápido usando Google, Facebook, Microsoft 
 4. Tu cuenta es creada e inmediatamente inicia sesión
 
 **Permisos y privacidad:**
-- La pantalla de autorización la muestra el proveedor (Google, Facebook, Microsoft o X); Prescripto solo recibe tu nombre, correo e imagen pública.
+- La pantalla de autorización la muestra el proveedor (Google, Facebook, Microsoft o X). El proveedor puede devolver su identificador de cuenta (por ejemplo, el ID de Facebook o el de X), tu nombre, correo, foto de perfil y, en X, tu nombre de usuario; Prescripto no guarda esos identificadores de cuenta ni el nombre de usuario de X como datos de vinculación. Si tu cuenta de X no tiene nombre visible, el nombre de usuario se usa como nombre del perfil.
+- En tu cuenta local de Prescripto solo se almacenan tu nombre, correo electrónico y la URL de tu foto de perfil (cuando el proveedor la entrega; en Microsoft no se guarda), además de los campos de perfil que completas o que quedan vacíos por defecto.
 - No pedimos permisos para leer tus mensajes, publicar en tu nombre ni acceder a tu correo o contactos.
 - No almacenamos tus contraseñas ni tokens de acceso de las redes sociales.
 - La cuenta se vincula por correo electrónico: si ya tenías una cuenta con ese correo, se inicia sesión en ella.

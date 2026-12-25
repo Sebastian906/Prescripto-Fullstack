@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-microsoft';
 import { UsersService } from 'src/users/users.service';
+import { OAuthStateService } from '../oauth-state.service';
 
 // passport-microsoft no publica tipos; declaramos lo que realmente usamos.
 type MicrosoftProfile = {
@@ -16,6 +17,7 @@ export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
   constructor(
     configService: ConfigService,
     private readonly usersService: UsersService,
+    oauthStateService: OAuthStateService,
   ) {
     super({
       clientID: configService.get<string>('MICROSOFT_CLIENT_ID')!,
@@ -25,6 +27,8 @@ export class MicrosoftStrategy extends PassportStrategy(Strategy, 'microsoft') {
       // Cuentas personales suelen no traer `mail` en Graph; agrega el UPN
       // (su email real) al array `emails`.
       addUPNAsEmail: true,
+      // State de un solo uso ligado al navegador que inicio el login.
+      store: oauthStateService.createStore('microsoft'),
     });
   }
 

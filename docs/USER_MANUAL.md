@@ -173,7 +173,8 @@ Prescripto also supports quick registration using Google, Facebook, Microsoft, o
 4. Your account is created and you're logged in
 
 **Permissions & Privacy:**
-- The consent screen is hosted by the provider (Google, Facebook, Microsoft, or X); Prescripto only receives your name, email, and public profile picture.
+- The consent screen is hosted by the provider (Google, Facebook, Microsoft, or X). The provider may return its account identifier (for example, the Facebook or X user ID), your name, email, profile picture, and, for X, your username; Prescripto does not store those provider account IDs or the X username as account-link data. If your X account has no display name, the username is used as your profile name.
+- Your local Prescripto account only stores your name, email address, and profile picture URL (when the provider supplies one; the Microsoft flow does not store a picture), plus the profile fields you complete or leave at their defaults.
 - We never ask to read your messages, post on your behalf, or access your email or contacts.
 - We do not store your social media passwords or access tokens.
 - Accounts are linked by email: if you already have an account with that email, you are signed into it.

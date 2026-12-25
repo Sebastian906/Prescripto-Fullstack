@@ -191,6 +191,8 @@ backend/
 │   ├── auth/                    # Módulo de Autenticación
 │   │   ├── auth.controller.ts
 │   │   ├── auth.module.ts
+│   │   ├── oauth-state.schema.ts
+│   │   ├── oauth-state.service.ts
 │   │   ├── password-reset.service.ts
 │   │   ├── password-reset-token.schema.ts
 │   │   ├── dto/

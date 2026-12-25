@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { RegisterUserDto } from './dto/register-user.dto';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'node:crypto';
 import { isEmail } from 'class-validator';
 import { LoginUserDto } from './dto/login-user.dto';
 import { UpdateProfileUserDto } from './dto/update-profile.dto';
@@ -122,10 +123,17 @@ export class UsersService {
     let user = await this.userModel.findOne({ email });
 
     if (!user) {
+      // Contraseña aleatoria descartada: si se revierten las rutas del
+      // proveedor, la cuenta sigue pudiendo recuperarse por email (reset).
+      const recoveryPassword = await bcrypt.hash(
+        randomBytes(32).toString('hex'),
+        10,
+      );
       user = await this.userModel.create({
         name,
         email,
         image: image ?? '',
+        password: recoveryPassword,
       });
     }
 
