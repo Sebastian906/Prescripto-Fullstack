@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -10,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { RegisterUserDto } from './dto/register-user.dto';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'node:crypto';
 import { isEmail } from 'class-validator';
 import { LoginUserDto } from './dto/login-user.dto';
 import { UpdateProfileUserDto } from './dto/update-profile.dto';
@@ -23,6 +25,8 @@ export class UsersService {
     private readonly configService: ConfigService,
     private readonly cloudinaryService: CloudinaryService,
   ) {}
+
+  private readonly logger = new Logger(UsersService.name);
 
   // Private helpers
   private signToken(userId: string): string {
@@ -107,17 +111,33 @@ export class UsersService {
     image?: string;
     provider: string;
   }): Promise<{ success: boolean; token: string }> {
-    const { name, email, image } = profile;
+    const { name, email, image, provider } = profile;
+
+    // Evita crear cuentas con email vacío (X sin users.email, MS sin mail/UPN,
+    // Facebook sin email verificado, etc.). Aplica a todos los proveedores.
+    if (!email) {
+      this.logger.warn(`OAuth ${provider} login without email`);
+      return { success: false, token: '' };
+    }
 
     let user = await this.userModel.findOne({ email });
 
     if (!user) {
+      // Contraseña aleatoria descartada: si se revierten las rutas del
+      // proveedor, la cuenta sigue pudiendo recuperarse por email (reset).
+      const recoveryPassword = await bcrypt.hash(
+        randomBytes(32).toString('hex'),
+        10,
+      );
       user = await this.userModel.create({
         name,
         email,
         image: image ?? '',
+        password: recoveryPassword,
       });
     }
+
+    this.logger.log(`OAuth ${provider} login successful for user: ${user._id}`);
 
     return { success: true, token: this.signToken(user._id.toString()) };
   }

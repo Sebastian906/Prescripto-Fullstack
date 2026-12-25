@@ -93,10 +93,10 @@ Chat Service (Go)
 
 ### OAuth Providers
 
-- Google OAuth 2.0
-- Facebook OAuth
-- Microsoft OAuth (optional)
-- Twitter OAuth (optional)
+- Google OAuth 2.0 (`passport-google-oauth20`)
+- Facebook OAuth 2.0 (`passport-facebook`)
+- Microsoft OAuth 2.0 (`passport-microsoft`)
+- Twitter/X OAuth 2.0 with PKCE (`@superfaceai/passport-twitter-oauth2`)
 
 ### Payment & Storage
 
@@ -191,6 +191,8 @@ backend/
 │   ├── auth/                    # Authentication Module
 │   │   ├── auth.controller.ts
 │   │   ├── auth.module.ts
+│   │   ├── oauth-state.schema.ts
+│   │   ├── oauth-state.service.ts
 │   │   ├── password-reset.service.ts
 │   │   ├── password-reset-token.schema.ts
 │   │   ├── dto/
@@ -200,7 +202,8 @@ backend/
 │   │   └── strategies/
 │   │       ├── google.strategy.ts
 │   │       ├── facebook.strategy.ts
-│   │       └── (optional) microsoft.strategy.ts
+│   │       ├── microsoft.strategy.ts
+│   │       └── twitter.strategy.ts
 │   │
 │   ├── doctors/                 # Doctor Management Module
 │   │   ├── doctors.controller.ts
@@ -469,8 +472,8 @@ JwtService.sign(payload)
 // OAuth Strategies
 GoogleStrategy
 FacebookStrategy
-MicrosoftStrategy (optional)
-TwitterStrategy (optional)
+MicrosoftStrategy
+TwitterStrategy
 
 // Password management
 PasswordResetService
@@ -1082,8 +1085,16 @@ JWT_EXPIRY=7d
 # OAuth Credentials
 GOOGLE_CLIENT_ID=your_google_client_id
 GOOGLE_CLIENT_SECRET=your_google_client_secret
-FACEBOOK_APP_ID=your_facebook_app_id
-FACEBOOK_APP_SECRET=your_facebook_app_secret
+GOOGLE_CALLBACK_URL=http://localhost:3000/api/auth/google/callback
+FACEBOOK_CLIENT_ID=your_facebook_client_id
+FACEBOOK_CLIENT_SECRET=your_facebook_client_secret
+FACEBOOK_CALLBACK_URL=http://localhost:3000/api/auth/facebook/callback
+MICROSOFT_CLIENT_ID=your_microsoft_client_id
+MICROSOFT_CLIENT_SECRET=your_microsoft_client_secret
+MICROSOFT_CALLBACK_URL=http://localhost:3000/api/auth/microsoft/callback
+TWITTER_CLIENT_ID=your_twitter_client_id
+TWITTER_CLIENT_SECRET=your_twitter_client_secret
+TWITTER_CALLBACK_URL=http://localhost:3000/api/auth/twitter/callback
 
 # Email Service (SMTP)
 MAIL_HOST=smtp.gmail.com

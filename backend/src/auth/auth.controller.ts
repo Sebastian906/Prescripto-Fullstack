@@ -31,8 +31,12 @@ export class AuthController {
 
   private redirectWithToken(res: Response, user: any): void {
     const frontendUrl = this.configService.get<string>('VITE_FRONTEND_URL');
-    const token = (user as { token: string }).token;
-    res.redirect(`${frontendUrl}/oauth-callback?token=${token}`);
+    const token = (user as { token?: string } | undefined)?.token;
+    res.redirect(
+      token
+        ? `${frontendUrl}/oauth-callback?token=${token}`
+        : `${frontendUrl}/oauth-callback`,
+    );
   }
 
   @Post('register')
@@ -77,29 +81,33 @@ export class AuthController {
     this.redirectWithToken(res, req.user);
   }
 
-  // @Get('microsoft')
-  // @ApiOperation({ summary: 'Initiate Microsoft OAuth login' })
-  // @UseGuards(AuthGuard('microsoft'))
-  // microsoftLogin(): void { }
+  @Get('microsoft')
+  @ApiOperation({ summary: 'Initiate Microsoft OAuth login' })
+  @UseGuards(AuthGuard('microsoft'))
+  microsoftLogin(): void {
+    // Intentionally empty: handled entirely by Passport AuthGuard('microsoft')
+  }
 
-  // @Get('microsoft/callback')
-  // @ApiOperation({ summary: 'Microsoft OAuth callback' })
-  // @UseGuards(AuthGuard('microsoft'))
-  // microsoftCallback(@Req() req: Request, @Res() res: Response): void {
-  //     this.redirectWithToken(res, req.user);
-  // }
+  @Get('microsoft/callback')
+  @ApiOperation({ summary: 'Microsoft OAuth callback' })
+  @UseGuards(AuthGuard('microsoft'))
+  microsoftCallback(@Req() req: Request, @Res() res: Response): void {
+    this.redirectWithToken(res, req.user);
+  }
 
-  // @Get('twitter')
-  // @ApiOperation({ summary: 'Initiate Twitter OAuth login' })
-  // @UseGuards(AuthGuard('twitter'))
-  // twitterLogin(): void { }
+  @Get('twitter')
+  @ApiOperation({ summary: 'Initiate Twitter OAuth login' })
+  @UseGuards(AuthGuard('twitter'))
+  twitterLogin(): void {
+    // Intentionally empty: handled entirely by Passport AuthGuard('twitter')
+  }
 
-  // @Get('twitter/callback')
-  // @ApiOperation({ summary: 'Twitter OAuth callback' })
-  // @UseGuards(AuthGuard('twitter'))
-  // twitterCallback(@Req() req: Request, @Res() res: Response): void {
-  //     this.redirectWithToken(res, req.user);
-  // }
+  @Get('twitter/callback')
+  @ApiOperation({ summary: 'Twitter OAuth callback' })
+  @UseGuards(AuthGuard('twitter'))
+  twitterCallback(@Req() req: Request, @Res() res: Response): void {
+    this.redirectWithToken(res, req.user);
+  }
 
   @Post('request-password-reset')
   @ApiOperation({ summary: 'Request a password reset email' })

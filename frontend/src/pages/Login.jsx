@@ -70,6 +70,8 @@ const Login = () => {
         const providerMap = {
             Google: '/api/auth/google',
             Facebook: '/api/auth/facebook',
+            Microsoft: '/api/auth/microsoft',
+            Twitter: '/api/auth/twitter',
         }
         const endpoint = providerMap[providerName]
         if (!backendUrl || !endpoint) return

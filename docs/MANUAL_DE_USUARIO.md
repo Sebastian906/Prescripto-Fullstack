@@ -138,7 +138,7 @@ La navegación principal típicamente incluye:
 
 ### Autenticación OAuth
 
-Prescripto también soporta registro rápido usando redes sociales:
+Prescripto también soporta registro rápido usando Google, Facebook, Microsoft o Twitter/X:
 
 **Inicio de Sesión con Google:**
 1. Haz clic en "Iniciar sesión con Google"
@@ -151,6 +151,26 @@ Prescripto también soporta registro rápido usando redes sociales:
 2. Selecciona tu cuenta de Facebook
 3. Otorga permisos
 4. Tu cuenta es creada e inmediatamente inicia sesión
+
+**Inicio de Sesión con Microsoft:**
+1. Haz clic en "Iniciar sesión con Microsoft"
+2. Selecciona tu cuenta de Microsoft (Outlook, Hotmail o cuenta laboral)
+3. Acepta el permiso para compartir tu perfil y tu correo
+4. Tu cuenta es creada e inmediatamente inicia sesión
+
+**Inicio de Sesión con Twitter/X:**
+1. Haz clic en "Iniciar sesión con Twitter/X"
+2. Inicia sesión en X y autoriza a la aplicación
+3. Acepta los permisos de lectura de perfil y correo
+4. Tu cuenta es creada e inmediatamente inicia sesión
+
+**Permisos y privacidad:**
+- La pantalla de autorización la muestra el proveedor (Google, Facebook, Microsoft o X). El proveedor puede devolver su identificador de cuenta (por ejemplo, el ID de Facebook o el de X), tu nombre, correo, foto de perfil y, en X, tu nombre de usuario; Prescripto no guarda esos identificadores de cuenta ni el nombre de usuario de X como datos de vinculación. Si tu cuenta de X no tiene nombre visible, el nombre de usuario se usa como nombre del perfil.
+- En tu cuenta local de Prescripto solo se almacenan tu nombre, correo electrónico y la URL de tu foto de perfil (cuando el proveedor la entrega; en Microsoft no se guarda), además de los campos de perfil que completas o que quedan vacíos por defecto.
+- No pedimos permisos para leer tus mensajes, publicar en tu nombre ni acceder a tu correo o contactos.
+- No almacenamos tus contraseñas ni tokens de acceso de las redes sociales.
+- La cuenta se vincula por correo electrónico: si ya tenías una cuenta con ese correo, se inicia sesión en ella.
+- Puedes revocar el acceso en cualquier momento desde la configuración de seguridad de tu proveedor.
 
 **Beneficios de OAuth:**
 - Registro rápido sin crear nueva contraseña
@@ -542,7 +562,7 @@ Prescripto ofrece dos modos de chat:
 **Escenario:** Paciente nuevo queriendo reservar un chequeo cardíaco
 
 **Pasos:**
-1. Registra una nueva cuenta usando correo o Google
+1. Registra una nueva cuenta usando correo o una red social (Google, Facebook, Microsoft o Twitter/X)
 2. Completa tu perfil con información personal
 3. Navega a sección de Doctores
 4. Busca o filtra por especialistas en "Cardiología"
@@ -736,8 +756,11 @@ Prescripto ofrece dos modos de chat:
 
 ### Cuenta y Autenticación
 
-**P: ¿Es seguro crear una cuenta con Google/Facebook?**
-R: Sí, la autenticación OAuth es segura e estándar de la industria. No almacenamos tus contraseñas de redes sociales.
+**P: ¿Es seguro crear una cuenta con Google, Facebook, Microsoft o Twitter/X?**
+R: Sí, la autenticación OAuth es segura y es un estándar de la industria. No almacenamos tus contraseñas ni tokens de acceso de las redes sociales.
+
+**P: ¿Qué ve Prescripto cuando autorizo mi cuenta de Microsoft o Twitter/X?**
+R: Solo tu nombre, tu correo electrónico y tu foto de perfil pública. Microsoft solicita el permiso `user.read` y X solicita permisos de lectura (`tweet.read`, `users.read`, `users.email`); no podemos leer tus mensajes, publicar en tu nombre ni acceder a tu correo. Puedes revocar el acceso en cualquier momento desde la configuración de seguridad de tu proveedor.
 
 **P: ¿Puedo tener múltiples cuentas?**
 R: Cada persona debería tener una cuenta. Múltiples cuentas con la misma información pueden ser fusionadas.
