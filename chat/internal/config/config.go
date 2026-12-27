@@ -99,8 +99,18 @@ func load(requireJWT bool) *Config {
 		MLFeatureStoreEnabled:    getBool("ML_FEATURE_STORE_ENABLED", false),
 	}
 
-	if requireJWT && cfg.JWTSecret == "" {
-		log.Fatal("config: JWT_SECRET_CURRENT or JWT_SECRET must be set")
+	if requireJWT {
+		legacy := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+		current := strings.TrimSpace(os.Getenv("JWT_SECRET_CURRENT"))
+		if legacy == "" {
+			log.Fatal("config: JWT parity check failed: JWT_SECRET must be set (same value as JWT_SECRET_CURRENT used by backend)")
+		}
+		if current != "" && current != legacy {
+			log.Fatal("config: JWT parity check failed: JWT_SECRET and JWT_SECRET_CURRENT differ; backend signs with JWT_SECRET while chat verifies JWT_SECRET_CURRENT")
+		}
+		if cfg.JWTSecret == "" {
+			log.Fatal("config: JWT_SECRET_CURRENT or JWT_SECRET must be set")
+		}
 	}
 
 	return cfg

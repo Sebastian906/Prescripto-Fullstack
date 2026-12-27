@@ -1,4 +1,5 @@
 import {
+  getJwtParityError,
   getJwtSecrets,
   isPreviousAccepted,
 } from '../shared/utils/jwt-secrets.util';
@@ -50,5 +51,29 @@ describe('jwt-secrets.util', () => {
     );
     expect(s.deadline).toBeUndefined();
     expect(isPreviousAccepted(s)).toBe(false);
+  });
+});
+
+describe('getJwtParityError', () => {
+  it('accepts legacy-only and matching CURRENT/legacy', () => {
+    expect(getJwtParityError(cfg({ JWT_SECRET: 'same' }))).toBeNull();
+    expect(
+      getJwtParityError(
+        cfg({ JWT_SECRET: 'same', JWT_SECRET_CURRENT: 'same' }),
+      ),
+    ).toBeNull();
+  });
+
+  it('fails when both are set and differ', () => {
+    expect(
+      getJwtParityError(cfg({ JWT_SECRET: 'old', JWT_SECRET_CURRENT: 'new' })),
+    ).toContain('JWT parity check failed');
+  });
+
+  it('fails when JWT_SECRET is missing', () => {
+    expect(getJwtParityError(cfg({}))).toContain('JWT parity check failed');
+    expect(getJwtParityError(cfg({ JWT_SECRET_CURRENT: 'new' }))).toContain(
+      'JWT parity check failed',
+    );
   });
 });

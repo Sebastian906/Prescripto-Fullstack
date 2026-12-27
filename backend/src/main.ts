@@ -1,11 +1,17 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ThrottlerExceptionFilter } from './shared/throttler/throttler-exception.filter';
+import { getJwtParityError } from './shared/utils/jwt-secrets.util';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
+  const jwtParityError = getJwtParityError(app.get(ConfigService));
+  if (jwtParityError) {
+    throw new Error(jwtParityError);
+  }
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
