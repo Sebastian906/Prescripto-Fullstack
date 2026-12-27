@@ -8,8 +8,11 @@ Prerequisites: Docker Desktop / Docker Engine with Compose v2.
    cp backend/.env.example backend/.env
    cp chat/.env.example chat/.env
    ```
-   Set `JWT_SECRET_CURRENT` in root `.env`; Compose injects it into both
-   backend and chat so token verification always matches.
+   Replace the `change-me-*` placeholders before starting: set a unique
+   `JWT_SECRET_CURRENT` in root `.env`, and replace the default
+   `ADMIN_PASSWORD` in `backend/.env` with a unique value. Compose injects the
+   JWT secret into both backend and chat so token verification always matches;
+   never commit the local `.env` files.
 
 2. Build images (pnpm-only builds; Vite URLs come from root `.env`):
    ```bash
@@ -50,9 +53,23 @@ Useful commands:
 - Do **not** run `docker compose down -v` unless you want to erase local data.
 
 Notes:
+- Backend and MongoDB published ports bind to `127.0.0.1` (loopback-only) by
+  default. Change the mappings in `compose.yml` only if you intentionally need
+  LAN access.
 - Mongo runs as a single-node replica set (`rs0`) because booking uses
   multi-document transactions. `compose.yml` initializes it via healthcheck.
-- `backend/src/main.ts` fails fast if `JWT_SECRET` and `JWT_SECRET_CURRENT`
-  differ; rotate both services together.
-- The stack starts without seed data. Create a speciality/doctor via the admin
-  API or seed locally before testing booking.
+- Both backend and chat fail fast at boot if `JWT_SECRET` and
+  `JWT_SECRET_CURRENT` differ; rotate both services together.
+- The stack starts without seed data. To create a doctor through the admin API:
+  1. Set real Cloudinary credentials in `backend/.env`
+     (`CLOUDINARY_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_SECRET_KEY`, and
+     `CLOUDINARY_API_SECRET` with the same secret) and restart backend;
+     `POST /api/admin/add-doctor` uploads the doctor image through Cloudinary.
+     Copied placeholder values cannot create a doctor.
+  2. Log in via `POST /api/admin/login` with `ADMIN_EMAIL` and the unique
+     `ADMIN_PASSWORD` to obtain the admin `atoken`.
+  3. Create an active speciality via `POST /api/specialities` (header
+     `atoken`, body with `name` and `slug`); new specialities are active by
+     default.
+  4. Call `POST /api/admin/add-doctor` as multipart form data with the
+     matching active `speciality` name and an `image` upload.

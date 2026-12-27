@@ -9,7 +9,7 @@ services:
     image: mongo:7.0
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -37,7 +37,7 @@ services:
       ADMIN_URL: "${ADMIN_URL:-http://localhost:5174}"
       VITE_FRONTEND_URL: "${VITE_FRONTEND_URL:-http://localhost:5173}"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       mongo:
         condition: service_healthy
@@ -64,6 +64,9 @@ services:
       MONGODB_URI: "mongodb://mongo:27017/prescripto?replicaSet=rs0"
       CHAT_DB: "prescripto"
       CHAT_ALLOWED_ORIGINS: "${CHAT_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}"
+      RAG_CORPUS_PATHS: "/app/docs/USER_MANUAL.md"
+    volumes:
+      - ./docs/USER_MANUAL.md:/app/docs/USER_MANUAL.md:ro
     ports:
       - "4000:4000"
     depends_on:
