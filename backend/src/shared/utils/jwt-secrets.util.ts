@@ -27,3 +27,17 @@ export function isPreviousAccepted(s: JwtSecrets, now = new Date()): boolean {
   if (!s.deadline) return false;
   return now.getTime() <= s.deadline.getTime();
 }
+
+// Boot parity check: backend signs with JWT_SECRET (legacy) while chat verifies
+// with JWT_SECRET_CURRENT || JWT_SECRET. Both must resolve to the same secret.
+export function getJwtParityError(config: Getter): string | null {
+  const legacy = String(config.get('JWT_SECRET') || '').trim();
+  const currentRaw = String(config.get('JWT_SECRET_CURRENT') || '').trim();
+  if (!legacy) {
+    return 'JWT parity check failed: JWT_SECRET must be set (use the same value as chat JWT_SECRET_CURRENT)';
+  }
+  if (currentRaw && currentRaw !== legacy) {
+    return 'JWT parity check failed: JWT_SECRET and JWT_SECRET_CURRENT differ; backend signs with JWT_SECRET while chat verifies JWT_SECRET_CURRENT';
+  }
+  return null;
+}
