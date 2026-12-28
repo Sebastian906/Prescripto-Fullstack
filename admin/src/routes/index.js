@@ -10,6 +10,7 @@ import DoctorProfile from '../pages/Doctor/DoctorProfile.vue'
 import ResetPassword from '../pages/ResetPassword.vue'
 import SpecialitiesManager from '../pages/Admin/SpecialitiesManager.vue'
 import AdminReports from '../pages/Admin/AdminReports.vue'
+import AdminMl from '../pages/Admin/AdminMl.vue'
 import DoctorReports from '../pages/Doctor/DoctorReports.vue'
 import AdminChat from '../pages/Admin/AdminChat.vue'
 import AdminNotifications from '../pages/Admin/AdminNotifications.vue'
@@ -50,6 +51,11 @@ const routes = [
         path: '/admin-reports',
         name: 'AdminReports',
         component: AdminReports,
+    },
+    {
+        path: '/admin-ml',
+        name: 'AdminMl',
+        component: AdminMl,
     },
     {
         path: '/admin-chat',

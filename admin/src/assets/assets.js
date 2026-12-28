@@ -17,6 +17,7 @@ import notification_icon from './notification_icon.svg'
 import chat_icon from './chat_icon.svg'
 import medical_records_icon from './medical_records_icon.svg'
 import review_icon from './review_icon.svg'
+import analytics_icon from './analytics_icon.svg'
 
 export const assets = {
     add_icon,
@@ -37,5 +38,6 @@ export const assets = {
     notification_icon,
     chat_icon,
     medical_records_icon,
-    review_icon
+    review_icon,
+    analytics_icon
 }

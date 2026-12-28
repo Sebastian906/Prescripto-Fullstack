@@ -61,6 +61,7 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   const port = process.env.PORT || 3000;
+  app.enableShutdownHooks();
   await app.listen(port, () => console.log(`Server started on port ${port}`));
 }
 bootstrap();

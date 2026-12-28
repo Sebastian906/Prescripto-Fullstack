@@ -30,6 +30,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { MedicalRecordsModule } from './medical-records/medical-records.module';
 import { PrescriptionsModule } from './prescriptions/prescriptions.module';
 import { ReviewsModule } from './reviews/reviews.module';
+import { MlModule } from './ml/ml.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { ReviewsModule } from './reviews/reviews.module';
     MedicalRecordsModule,
     PrescriptionsModule,
     ReviewsModule,
+    MlModule,
   ],
   controllers: [AppController],
   providers: [

@@ -469,6 +469,14 @@ Endponts de API Clave:
 - `GET /admin/specialities` - Gestionar especialidades
 - `POST /admin/reports` - Generar reportes
 
+## Admin ML operator
+
+- `ML_JOBS_ALLOW_WRITE=true` habilita `dataset`, `demand_dataset`, `benchmark` y `demand_report` desde el panel admin. Requiere `pnpm` (backend) y el venv `ml/.venv` (o `ML_PYTHON`).
+- `ML_SEED_ALLOW=true` habilita `seed`. Rollback: `pnpm ml:seed -- --purge --db <db>`.
+- `gates` es de solo lectura y siempre está habilitado.
+- Jobs en memoria: asume una sola instancia del backend; reiniciar pierde el historial. `ML_JOB_TIMEOUT_MS` sobreescribe el timeout por tarea.
+- `benchmark` ejecuta `ml:gates --json` antes y pasa la evidencia con `--gates`; si los gates están bloqueados el job falla con `[blocked]`.
+
 ## Contribuir
 
 Para contribuir a este proyecto:
