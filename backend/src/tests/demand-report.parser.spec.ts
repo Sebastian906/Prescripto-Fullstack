@@ -1,4 +1,4 @@
-import { parseDemandReport } from "src/ml/demand-report.parser";
+import { parseDemandReport } from 'src/ml/demand-report.parser';
 
 describe('parseDemandReport', () => {
   const md = [
@@ -9,12 +9,18 @@ describe('parseDemandReport', () => {
     '- Train: 80 filas (2026-07-06 → 2026-10-19)',
     '- Test: 30 filas (2026-10-26 → 2026-11-30)',
     '',
+    '## Manifest',
+    '',
+    '- Source: `mongo`',
+    '- sha256: `abc123`',
+    '',
     '## Métricas',
     '',
     '| Modelo / baseline | MAE | RMSE | R2 |',
     '| --- | ---: | ---: | ---: |',
     '| naive_mean | 4.3708 | 5.0808 | -0.0501 |',
     '| linear_regression | 4.0762 | 5.0248 | -0.0271 |',
+    '| constant_r2_missing | 5.0000 | 6.0000 | n/a |',
     '',
     '## Limitaciones',
     '',
@@ -45,11 +51,19 @@ describe('parseDemandReport', () => {
           rmse: 5.0248,
           r2: -0.0271,
         },
+        {
+          model: 'constant_r2_missing',
+          mae: 5,
+          rmse: 6,
+          r2: null,
+        },
       ],
       limitations: [
         'Con ~2.500 citas la serie puede ser dispersa.',
         'Métricas de referencia si el origen es sintético.',
       ],
+      inputSha256: 'abc123',
+      source: 'mongo',
     });
   });
 });

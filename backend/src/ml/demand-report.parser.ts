@@ -13,6 +13,8 @@ export interface DemandReport {
   testRows: number | null;
   metrics: DemandMetricRow[];
   limitations: string[];
+  inputSha256: string | null;
+  source: string | null;
 }
 
 const section = (markdown: string, heading: string): string => {
@@ -33,6 +35,11 @@ const toNumber = (raw: string): number | null => {
   return Number.isFinite(value) ? value : null;
 };
 
+const matchText = (text: string, pattern: RegExp): string | null => {
+  const match = text.match(pattern);
+  return match ? match[1] : null;
+};
+
 export function parseDemandReport(markdown: string): DemandReport {
   const metrics: DemandMetricRow[] = [];
   for (const line of section(markdown, '## Métricas').split(/\r?\n/)) {
@@ -48,8 +55,8 @@ export function parseDemandReport(markdown: string): DemandReport {
       rmse: toNumber(rmse),
       r2: toNumber(r2),
     };
-    // Cabecera y separador (---) no tienen tres números.
-    if (row.mae === null || row.rmse === null || row.r2 === null) continue;
+    // Cabecera y separador (---) no tienen MAE/RMSE numéricos; R2 puede faltar.
+    if (row.mae === null || row.rmse === null) continue;
     metrics.push(row);
   }
 
@@ -67,5 +74,7 @@ export function parseDemandReport(markdown: string): DemandReport {
     testRows: matchInt(markdown, /Test:\s*(\d+)\s+filas/),
     metrics,
     limitations,
+    inputSha256: matchText(markdown, /- sha256:\s*`([^`]+)`/),
+    source: matchText(markdown, /- Source:\s*`([^`]+)`/),
   };
 }

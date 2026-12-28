@@ -78,7 +78,7 @@ export interface DemandSummary {
     consentCoverage: number | null;
     sha256: string | null;
   } | null;
-  report: (DemandReport & { file: string }) | null;
+  report: (DemandReport & { file: string; stale: boolean | null }) | null;
   series: DemandSeries | null;
 }
 
@@ -104,13 +104,11 @@ const toStringArray = (value: unknown): string[] =>
 export class MlService {
   private readonly logger = new Logger(MlService.name);
 
-  constructor(
-    @InjectConnection() private readonly connection: Connection,
-  ) {}
+  constructor(@InjectConnection() private readonly connection: Connection) {}
 
   async getOverview(): Promise<MlOverview> {
     const root = resolveMlRoot();
-    const db = this.connection.db as mongo.Db | undefined;
+    const db = this.connection.db;
     const [live, benchmark, demand] = await Promise.all([
       db ? this.readLive(db) : Promise.resolve(null),
       this.readBenchmark(root),
@@ -146,7 +144,8 @@ export class MlService {
     try {
       const files = (await readdir(dir))
         .filter((file) => file.startsWith(prefix) && file.endsWith(suffix))
-        .sort();
+        // Numérico: v0.10.0 debe ir después de v0.9.0.
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
       return files.length ? join(dir, files[files.length - 1]) : null;
     } catch {
       return null;
@@ -268,6 +267,12 @@ export class MlService {
 
     if (!manifest && !report && !series) return null;
 
+    const manifestSha = manifest ? strOrNull(manifest.sha256) : null;
+    const stale =
+      report && report.inputSha256 && manifestSha
+        ? report.inputSha256 !== manifestSha
+        : null;
+
     return {
       manifest: manifest
         ? {
@@ -278,11 +283,11 @@ export class MlService {
             source: strOrNull(manifest.source),
             createdAt: strOrNull(manifest.createdAt),
             consentCoverage: numOrNull(manifest.consentCoverage),
-            sha256: strOrNull(manifest.sha256),
+            sha256: manifestSha,
           }
         : null,
       report: report
-        ? { ...report, file: 'reports/demand_regression_report.md' }
+        ? { ...report, file: 'reports/demand_regression_report.md', stale }
         : null,
       series,
     };

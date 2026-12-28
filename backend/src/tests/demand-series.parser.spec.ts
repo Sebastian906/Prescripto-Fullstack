@@ -1,4 +1,7 @@
-import { demandSeriesToCsv, parseDemandSeriesCsv } from "src/ml/demand-series.parser";
+import {
+  demandSeriesToCsv,
+  parseDemandSeriesCsv,
+} from 'src/ml/demand-series.parser';
 
 describe('demand-series parser', () => {
   const csv = [
@@ -26,10 +29,18 @@ describe('demand-series parser', () => {
     });
   });
 
+  it('acepta slugs que existen en Object.prototype', () => {
+    const parsed = parseDemandSeriesCsv(
+      ['week_start,speciality_slug,y', '2026-06-08,constructor,4'].join('\n'),
+    );
+    expect(parsed.points[0].bySpeciality.constructor).toBe(4);
+    expect(parsed.points[0].total).toBe(4);
+  });
+
   it('exporta CSV resumen con BOM y CRLF', () => {
     const out = demandSeriesToCsv(parseDemandSeriesCsv(csv));
     expect(out.startsWith('\uFEFF')).toBe(true);
-    expect(out.split('\r\n')[0]).toBe(
+    expect(out.replace(/^\uFEFF/, '').split('\r\n')[0]).toBe(
       'week_start,total,dermatologist,neurologist',
     );
     expect(out.split('\r\n')[1]).toBe('2026-06-08,18,13,5');

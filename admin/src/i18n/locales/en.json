@@ -558,6 +558,7 @@
         "notAvailable": "Artifact not available.",
         "liveTitle": "Business data snapshot",
         "liveHint": "Live read-only counters from MongoDB (real vs synthetic fixtures) plus consent coverage and readiness gates.",
+        "database": "Database",
         "totalAppointments": "Appointments",
         "real": "Real",
         "synthetic": "Synthetic",
@@ -604,6 +605,7 @@
         "versions": "Versions",
         "demandTitle": "Demand regression",
         "demandHint": "Weekly demand per speciality. Separate track from the no-show classifier; it does not reuse its dataset.",
+        "staleReport": "This report does not match the current demand dataset (sha256 differs). Re-run the demand regression.",
         "evaluatedRows": "Evaluated rows",
         "weeks": "Weeks",
         "specialities": "Specialities",
@@ -647,7 +649,7 @@
             },
             "G5": {
                 "criterion": "lint + prettier + jest + build",
-                "evidence": "requires pnpm (see README); this script cannot verify it"
+                "evidence": "{detail}"
             },
             "status": {
                 "PASA": "Pass",

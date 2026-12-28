@@ -2,6 +2,8 @@ import { mongo } from 'mongoose';
 import { loadGrantedMlConsentUserIds } from '../ml-serving/consent-gate';
 import { deriveLabel } from '../ml-serving/features/feature-engineering';
 import { slotDateTime } from '../shared/utils/slot-generator.util';
+import { readG5Evidence } from './g5-evidence';
+import { resolveMlRoot } from './ml-paths';
 
 export const MIN_VOLUME = 2000;
 export const MIN_CONSENT = 0.95;
@@ -22,6 +24,7 @@ export interface ReadinessGate {
 }
 
 export interface Readiness {
+  database: string;
   appointments: {
     total: number;
     real: number;
@@ -44,6 +47,7 @@ export interface Readiness {
 
 export async function computeReadiness(db: mongo.Db): Promise<Readiness> {
   const appointments = db.collection('appointments');
+  const g5 = readG5Evidence(resolveMlRoot());
 
   const total = await appointments.countDocuments();
   // La readiness se mide SOLO sobre citas reales: el fixture sintético nunca
@@ -167,9 +171,9 @@ export async function computeReadiness(db: mongo.Db): Promise<Readiness> {
     {
       id: 'G5',
       criterion: 'lint + prettier + jest + build',
-      status: 'DESCONOCIDO',
-      evidence: 'requiere pnpm (ver README); este script no puede verificarlo',
-      params: {},
+      status: g5.status,
+      evidence: g5.evidence,
+      params: { detail: g5.evidence },
     },
   ];
 
@@ -179,6 +183,7 @@ export async function computeReadiness(db: mongo.Db): Promise<Readiness> {
   );
 
   return {
+    database: db.databaseName,
     appointments: {
       total,
       real,

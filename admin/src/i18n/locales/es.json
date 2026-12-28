@@ -558,6 +558,7 @@
         "notAvailable": "Artefacto no disponible.",
         "liveTitle": "Snapshot de datos de negocio",
         "liveHint": "Conteos en vivo de solo lectura desde MongoDB (reales vs fixture sintético), más cobertura de consentimiento y gates de readiness.",
+        "database": "Base de datos",
         "totalAppointments": "Citas",
         "real": "Reales",
         "synthetic": "Sintéticas",
@@ -604,6 +605,7 @@
         "versions": "Versiones",
         "demandTitle": "Regresión de demanda",
         "demandHint": "Demanda semanal por especialidad. Track separado del clasificador de no-show; no reutiliza su dataset.",
+        "staleReport": "Este reporte no corresponde al dataset de demanda actual (sha256 distinto). Vuelve a ejecutar la regresión de demanda.",
         "evaluatedRows": "Filas evaluadas",
         "weeks": "Semanas",
         "specialities": "Especialidades",
@@ -647,7 +649,7 @@
             },
             "G5": {
                 "criterion": "lint + prettier + jest + build",
-                "evidence": "requiere pnpm (ver README); este script no puede verificarlo"
+                "evidence": "{detail}"
             },
             "status": {
                 "PASA": "PASA",

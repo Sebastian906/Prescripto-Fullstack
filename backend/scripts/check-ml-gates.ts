@@ -7,11 +7,12 @@ async function main(): Promise<void> {
   const args = parseArgs();
   await mongoose.connect(mongoUri(args.get('--db')));
   const db = mongoose.connection.db as mongo.Db;
-  const { blocked, gates } = await computeReadiness(db);
+  const { database, blocked, gates } = await computeReadiness(db);
 
   if (args.has('--json')) {
-    console.log(JSON.stringify({ blocked, gates }, null, 2));
+    console.log(JSON.stringify({ database, blocked, gates }, null, 2));
   } else {
+    console.log(`Base de datos: ${database}\n`);
     console.log('| Gate | Criterio | Estado | Evidencia |');
     console.log('| --- | --- | --- | --- |');
     for (const gate of gates) {

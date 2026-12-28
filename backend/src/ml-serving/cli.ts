@@ -28,9 +28,9 @@ export function sha256Hex(input: string): string {
 
 /**
  * Réplica de shared/database/database.module.ts: el .env guarda la URI SIN
- * nombre de base y el nombre se concatena aquí. `--db` permite aislar el seed.
- * El .env puede traer ya una base en la URI (p.ej. /test): se reemplaza por
- * `dbName`, nunca se concatena. `--db` permite aislar el seed.
+ * nombre de base y el nombre se concatena aquí. El .env puede traer ya una
+ * base en la URI (p.ej. /test): se reemplaza por `dbName`, nunca se concatena.
+ * `--db` permite aislar el seed.
  */
 export function mongoUri(
   dbName: string = process.env.MONGODB_DB ?? 'prescripto',
@@ -41,8 +41,7 @@ export function mongoUri(
   const schemeEnd = beforeQuery.indexOf('://');
   const authorityStart = schemeEnd === -1 ? 0 : schemeEnd + 3;
   const pathStart = beforeQuery.indexOf('/', authorityStart);
-  const root =
-    pathStart === -1 ? beforeQuery : beforeQuery.slice(0, pathStart);
+  const root = pathStart === -1 ? beforeQuery : beforeQuery.slice(0, pathStart);
   const withDb = `${root.replace(/\/+$/, '')}/${encodeURIComponent(dbName)}`;
   return query.length ? `${withDb}?${query.join('?')}` : withDb;
 }

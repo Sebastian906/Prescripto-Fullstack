@@ -15,7 +15,7 @@ const { dToken } = useDoctorContext()
         <Navbar />
         <div class="flex flex-1 items-stretch">
             <Sidebar />
-            <div class="flex-1 min-w-0">
+            <div class="flex flex-1 min-w-0">
                 <RouterView />
             </div>
         </div>

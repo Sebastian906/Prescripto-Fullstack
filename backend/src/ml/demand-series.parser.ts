@@ -38,7 +38,8 @@ export function parseDemandSeriesCsv(csv: string): DemandSeries {
     const point = byWeek.get(weekStart) ?? {
       weekStart,
       total: 0,
-      bySpeciality: {},
+      // Null prototype: un slug como `constructor` no debe leer Object.prototype.
+      bySpeciality: Object.create(null) as Record<string, number>,
     };
     point.bySpeciality[speciality] =
       (point.bySpeciality[speciality] ?? 0) + count;
@@ -60,9 +61,7 @@ export function demandSeriesToCsv(series: DemandSeries): string {
   const rows = series.points.map((point) => [
     point.weekStart,
     String(point.total),
-    ...series.specialities.map((slug) =>
-      String(point.bySpeciality[slug] ?? 0),
-    ),
+    ...series.specialities.map((slug) => String(point.bySpeciality[slug] ?? 0)),
   ]);
   const lines = [header, ...rows].map((cells) => cells.join(','));
   // Mismo criterio que annual-report-csv.util: BOM + CRLF.

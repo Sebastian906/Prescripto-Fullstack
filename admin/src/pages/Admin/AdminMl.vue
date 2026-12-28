@@ -18,6 +18,9 @@ const jobs = ref([])
 const tasks = ref([])
 const startingTask = ref('')
 const pollTimer = ref(null)
+let disposed = false
+let monitoredJobId = null
+let jobsSeq = 0
 
 const activeJob = computed(
     () => jobs.value.find((job) => job.status === 'running') ?? null,
@@ -154,7 +157,7 @@ const downloadDemandCsv = async () => {
 }
 
 const load = async () => {
-    if (!aToken.value) return
+    if (!aToken.value || disposed) return
     loading.value = true
     failed.value = false
     try {
@@ -162,8 +165,10 @@ const load = async () => {
             `${backendUrl}/api/ml/overview`,
             { headers: { atoken: aToken.value } },
         )
+        if (disposed) return
         data.value = payload
     } catch (error) {
+        if (disposed) return
         console.error('[ml] overview request failed', {
             status: error?.response?.status,
             message: error?.message,
@@ -175,53 +180,89 @@ const load = async () => {
     }
 }
 
-const loadJobs = async () => {
-    if (!aToken.value) return
-    try {
-        const { data: payload } = await axios.get(
-            `${backendUrl}/api/ml/jobs`,
-            { headers: { atoken: aToken.value } },
-        )
-        tasks.value = payload.tasks ?? []
-        jobs.value = payload.jobs ?? []
-    } catch (error) {
-        console.error('[ml] jobs request failed', {
-            status: error?.response?.status,
-            message: error?.message,
-        })
-    }
-}
-
 const stopPolling = () => {
     if (!pollTimer.value) return
     clearInterval(pollTimer.value)
     pollTimer.value = null
 }
 
-const startPolling = () => {
-    if (pollTimer.value) return
-    pollTimer.value = setInterval(async () => {
-        const wasRunning = !!activeJob.value
-        await loadJobs()
-        if (!wasRunning || activeJob.value) return
-        stopPolling()
-        const finished = jobs.value[0]
-        if (!finished) return
-        if (finished.status === 'succeeded') {
-            toast.success(t('adminMl.jobs.finished.succeeded'))
-        } else if (finished.status === 'blocked') {
-            toast.warning(t('adminMl.jobs.finished.blocked'))
-        } else if (finished.status === 'cancelled') {
-            toast.info(t('adminMl.jobs.finished.cancelled'))
-        } else {
-            toast.error(t('adminMl.jobs.finished.failed'))
+const finishMonitoring = async (job) => {
+    if (disposed || monitoredJobId !== job.id) return
+    monitoredJobId = null
+    stopPolling()
+    if (job.status === 'succeeded') {
+        toast.success(t('adminMl.jobs.finished.succeeded'))
+    } else if (job.status === 'blocked') {
+        toast.warning(t('adminMl.jobs.finished.blocked'))
+    } else if (job.status === 'cancelled') {
+        toast.info(t('adminMl.jobs.finished.cancelled'))
+    } else {
+        toast.error(t('adminMl.jobs.finished.failed'))
+    }
+    if (!disposed) await load()
+}
+
+const observeJobs = (list) => {
+    if (disposed) return
+    if (monitoredJobId) {
+        const job = list.find((item) => item.id === monitoredJobId)
+        if (!job) {
+            monitoredJobId = null
+            stopPolling()
+            return
         }
-        await load()
+        if (job.status !== 'running') void finishMonitoring(job)
+        return
+    }
+    const running = list.find((job) => job.status === 'running')
+    if (running) {
+        monitoredJobId = running.id
+        startPolling()
+    }
+}
+
+const loadJobs = async () => {
+    if (!aToken.value || disposed) return false
+    const seq = ++jobsSeq
+    try {
+        const { data: payload } = await axios.get(
+            `${backendUrl}/api/ml/jobs`,
+            { headers: { atoken: aToken.value } },
+        )
+        if (disposed || seq !== jobsSeq) return false
+        tasks.value = payload.tasks ?? []
+        const nextJobs = payload.jobs ?? []
+        jobs.value = nextJobs
+        observeJobs(nextJobs)
+        return true
+    } catch (error) {
+        if (disposed) return false
+        console.error('[ml] jobs request failed', {
+            status: error?.response?.status,
+            message: error?.message,
+        })
+        return false
+    }
+}
+
+const startPolling = () => {
+    if (disposed || pollTimer.value || !monitoredJobId) return
+    pollTimer.value = setInterval(async () => {
+        if (disposed) return
+        await loadJobs()
+        if (disposed || !monitoredJobId) return
+        const job = jobs.value.find((item) => item.id === monitoredJobId)
+        if (!job) {
+            monitoredJobId = null
+            stopPolling()
+            return
+        }
+        if (job.status !== 'running') await finishMonitoring(job)
     }, 2000)
 }
 
 const startJob = async (taskId) => {
-    if (!aToken.value || startingTask.value || activeJob.value) return
+    if (!aToken.value || disposed || startingTask.value || activeJob.value) return
     const task = tasks.value.find((t) => t.id === taskId)
     if (taskId === 'seed' || task?.writesArtifacts) {
         const label = t('adminMl.jobs.tasks.' + taskId)
@@ -229,14 +270,18 @@ const startJob = async (taskId) => {
     }
     startingTask.value = taskId
     try {
-        await axios.post(
+        const { data: started } = await axios.post(
             `${backendUrl}/api/ml/jobs`,
             { task: taskId },
             { headers: { atoken: aToken.value } },
         )
+        if (disposed) return
+        monitoredJobId = started?.id ?? monitoredJobId
         await loadJobs()
-        startPolling()
+        if (disposed) return
+        if (monitoredJobId) startPolling()
     } catch (error) {
+        if (disposed) return
         console.error('[ml] job start failed', {
             status: error?.response?.status,
             message: error?.message,
@@ -248,13 +293,17 @@ const startJob = async (taskId) => {
 }
 
 const cancelJob = async (id) => {
-    if (!aToken.value) return
+    if (!aToken.value || disposed) return
     try {
         await axios.delete(`${backendUrl}/api/ml/jobs/${id}`, {
             headers: { atoken: aToken.value },
         })
+        if (disposed) return
         await loadJobs()
+        if (disposed) return
+        if (monitoredJobId) startPolling()
     } catch (error) {
+        if (disposed) return
         console.error('[ml] job cancel failed', {
             status: error?.response?.status,
             message: error?.message,
@@ -264,12 +313,14 @@ const cancelJob = async (id) => {
 }
 
 onMounted(() => {
-    load()
-    loadJobs().then(() => {
-        if (activeJob.value) startPolling()
-    })
+    void load()
+    void loadJobs()
 })
-onBeforeUnmount(stopPolling)
+onBeforeUnmount(() => {
+    disposed = true
+    monitoredJobId = null
+    stopPolling()
+})
 </script>
 
 <template>
@@ -366,7 +417,13 @@ onBeforeUnmount(stopPolling)
         <template v-else-if="data">
             <div class="bg-white rounded-lg border p-4 mb-6">
                 <p class="text-sm font-medium text-slate-600">{{ t('adminMl.liveTitle') }}</p>
-                <p class="text-xs text-slate-400 mb-4">{{ t('adminMl.liveHint') }}</p>
+                <p class="text-xs text-slate-400 mb-4">
+                    {{ t('adminMl.liveHint') }}
+                    <span v-if="live" class="block mt-1">
+                        {{ t('adminMl.database') }}:
+                        <span class="font-medium text-slate-500">{{ live.database ?? '—' }}</span>
+                    </span>
+                </p>
 
                 <template v-if="live">
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
@@ -603,6 +660,10 @@ onBeforeUnmount(stopPolling)
                     <p class="text-xs text-slate-500 mb-4">
                         {{ t('adminMl.train') }}: {{ int(demand.report?.trainRows) }}
                         · {{ t('adminMl.test') }}: {{ int(demand.report?.testRows) }}
+                    </p>
+                    <p v-if="demand.report?.stale"
+                        class="rounded border border-amber-200 bg-amber-50 text-amber-700 text-xs px-3 py-2 mb-4">
+                        {{ t('adminMl.staleReport') }}
                     </p>
 
                     <div v-if="seriesPoints.length" class="rounded-lg border bg-slate-50 p-4 mb-4">

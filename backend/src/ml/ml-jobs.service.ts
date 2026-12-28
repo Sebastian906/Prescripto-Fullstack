@@ -5,12 +5,15 @@ import {
   Logger,
   NotFoundException,
   OnModuleDestroy,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Connection } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import { resolveBackendRoot, resolveMlRoot } from './ml-paths';
 
@@ -63,9 +66,21 @@ interface TaskSpec {
   steps: (jobId: string) => JobStep[];
 }
 
+interface ActiveJob {
+  id: string;
+  child: ReturnType<typeof spawn>;
+  timer: NodeJS.Timeout;
+  cancelRequested: boolean;
+  cancelReason: 'admin' | 'shutdown' | null;
+  settled: Promise<void>;
+  settle: () => void;
+}
+
 const MAX_LINES = 120;
 const MAX_LINE_LENGTH = 400;
 const MAX_JOBS = 20;
+const ESC = String.fromCharCode(27);
+const ANSI_COLOR_PATTERN = new RegExp(`${ESC}\\[[0-9;]*m`, 'g');
 const TASK_TIMEOUT_MS: Record<MlTaskId, number> = {
   gates: 2 * 60 * 1000,
   seed: 10 * 60 * 1000,
@@ -80,13 +95,14 @@ export class MlJobsService implements OnModuleDestroy {
   private readonly logger = new Logger(MlJobsService.name);
   private readonly jobs = new Map<string, MlJob>();
   private readonly order: string[] = [];
-  private active: {
-    id: string;
-    child: ReturnType<typeof spawn>;
-    timer: NodeJS.Timeout;
-  } | null = null;
+  private readonly pendingAudits = new Set<Promise<unknown>>();
+  private active: ActiveJob | null = null;
+  private starting: string | null = null;
 
-  constructor(private readonly audit: AuditService) {}
+  constructor(
+    private readonly audit: AuditService,
+    @InjectConnection() private readonly connection: Connection,
+  ) {}
 
   listTasks(): MlTaskState[] {
     return ML_TASKS.map((id) => {
@@ -119,14 +135,14 @@ export class MlJobsService implements OnModuleDestroy {
     return this.snapshot(job);
   }
 
-  start(task: MlTaskId): MlJob {
+  async start(task: MlTaskId): Promise<MlJob> {
     const state = this.listTasks().find((t) => t.id === task);
     if (!state?.enabled) {
       throw new ForbiddenException(
         `Task ${task} disabled: set ${state?.reason ?? 'required flag'}=true`,
       );
     }
-    if (this.active) {
+    if (this.active || this.starting) {
       throw new ConflictException('An ML job is already running');
     }
 
@@ -143,123 +159,230 @@ export class MlJobsService implements OnModuleDestroy {
     this.jobs.set(id, job);
     this.order.push(id);
     this.trimJobs();
+    this.starting = id;
+
+    // La evidencia de inicio se persiste antes de lanzar el proceso.
+    try {
+      await this.recordAudit('ml.job.start', job);
+    } catch (error) {
+      this.starting = null;
+      job.status = 'failed';
+      job.finishedAt = new Date().toISOString();
+      this.appendLine(
+        job,
+        `[audit error] no se pudo registrar el inicio: ${(error as Error).message}`,
+      );
+      throw new ServiceUnavailableException(
+        'Could not record ML job start audit',
+      );
+    }
+    this.starting = null;
 
     this.runStep(job, this.taskSpec(task).steps(id), 0);
-
-    void this.audit
-      .record({
-        actorId: 'admin',
-        role: 'admin',
-        action: 'ml.job.start',
-        entityId: id,
-        meta: { task },
-      })
-      .catch((error: Error) =>
-        this.logger.warn(`audit ml.job.start failed: ${error.message}`),
-      );
-
     return this.snapshot(job);
   }
 
-  cancel(id: string): MlJob {
+  async cancel(id: string): Promise<MlJob> {
     const job = this.jobs.get(id);
     if (!job) throw new NotFoundException('ML job not found');
-    if (job.status !== 'running' || this.active?.id !== id) {
+    const active = this.active;
+    if (job.status !== 'running' || active?.id !== id) {
       return this.snapshot(job);
     }
-    const child = this.active.child;
+    if (active.cancelRequested) return this.snapshot(job);
+
+    active.cancelRequested = true;
+    active.cancelReason = 'admin';
     this.appendLine(job, '[cancel] cancelled by admin');
-    this.finish(job, 'cancelled', null);
-    this.killTree(child);
+    try {
+      await this.recordAudit('ml.job.cancel', job, { reason: 'admin' });
+    } catch (error) {
+      this.appendLine(
+        job,
+        `[audit error] no se pudo registrar la cancelacion: ${(error as Error).message}`,
+      );
+    }
+    // El slot no se libera hasta que el proceso cierre (handleClose).
+    if (this.active === active) this.killTree(active.child);
     return this.snapshot(job);
   }
 
-  onModuleDestroy(): void {
-    if (!this.active) return;
-    clearTimeout(this.active.timer);
-    this.killTree(this.active.child);
-    this.active = null;
+  async onModuleDestroy(): Promise<void> {
+    const active = this.active;
+    if (active) {
+      active.cancelRequested = true;
+      active.cancelReason = 'shutdown';
+      const job = this.jobs.get(active.id);
+      if (job?.status === 'running') {
+        this.appendLine(job, '[shutdown] backend stopping; cancelling job');
+        try {
+          await this.recordAudit('ml.job.cancel', job, { reason: 'shutdown' });
+        } catch (error) {
+          this.logger.warn(
+            `audit ml.job.cancel(shutdown) failed: ${(error as Error).message}`,
+          );
+        }
+      }
+      clearTimeout(active.timer);
+      if (this.active === active) this.killTree(active.child);
+      await active.settled;
+    }
+    await Promise.all([...this.pendingAudits]);
   }
 
   private runStep(job: MlJob, steps: JobStep[], index: number): void {
     const step = steps[index];
     if (!step) {
-      this.finish(job, 'succeeded', 0);
+      void this.finish(job, 'succeeded', 0);
       return;
     }
     const timeoutMs =
       Number(process.env.ML_JOB_TIMEOUT_MS) || TASK_TIMEOUT_MS[job.task];
     const { command, args } = this.platformSpec(step);
-    const child = spawn(command, args, {
-      cwd: step.cwd,
-      env: { ...process.env, FORCE_COLOR: '0' },
-      windowsHide: true,
-      shell: false,
-      detached: process.platform !== 'win32',
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, args, {
+        cwd: step.cwd,
+        env: { ...process.env, FORCE_COLOR: '0' },
+        windowsHide: true,
+        shell: false,
+        detached: process.platform !== 'win32',
+      });
+    } catch (error) {
+      this.appendLine(job, `[spawn error] ${(error as Error).message}`);
+      void this.finish(job, 'failed', null);
+      return;
+    }
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      settle = resolve;
     });
     const timer = setTimeout(() => {
+      if (job.status !== 'running' || this.active?.child !== child) return;
       this.appendLine(
         job,
         `[timeout] step exceeded ${Math.round(timeoutMs / 1000)}s`,
       );
       this.killTree(child);
     }, timeoutMs);
-    this.active = { id: job.id, child, timer };
+    const active: ActiveJob = {
+      id: job.id,
+      child,
+      timer,
+      cancelRequested: false,
+      cancelReason: null,
+      settled,
+      settle,
+    };
+    this.active = active;
 
     let captured = '';
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
       if (step.captureTo) captured += text;
       else this.appendOutput(job, text);
     });
-    child.stderr.on('data', (chunk: Buffer) =>
+    child.stderr?.on('data', (chunk: Buffer) =>
       this.appendOutput(job, chunk.toString('utf8')),
     );
 
     child.on('error', (error) => {
-      this.appendLine(job, `[spawn error] ${error.message}`);
-      this.finish(job, 'failed', null);
+      void this.handleSpawnError(job, active, error);
     });
 
     child.on('close', (code) => {
-      if (job.status !== 'running' || this.active?.id !== job.id) return;
-      clearTimeout(timer);
-      this.active = null;
-      if (step.captureTo) {
-        this.appendOutput(job, captured);
-        const target = step.captureTo(job.id);
-        const start = captured.indexOf('{');
-        const end = captured.lastIndexOf('}');
-        const json =
-          start >= 0 && end > start ? captured.slice(start, end + 1) : captured;
-        try {
-          writeFileSync(target, json, 'utf8');
-        } catch (error) {
-          this.appendLine(
-            job,
-            `[capture error] ${(error as Error).message}`,
-          );
-          this.finish(job, 'failed', null);
-          return;
-        }
-      }
-      if (code !== 0) {
-        if (code === 2 && job.task === 'gates') {
-          this.appendLine(job, '[blocked] readiness gates are blocked');
-          this.finish(job, 'blocked', code);
-          return;
-        }
-        if (code === 2 && job.task === 'benchmark') {
-          this.appendLine(
-            job,
-            '[blocked] readiness gates are blocked; resolve them before running the benchmark',
-          );
-        }
-        this.finish(job, 'failed', code ?? null);
+      void this.handleClose(job, steps, index, step, active, code, captured);
+    });
+  }
+
+  private async handleSpawnError(
+    job: MlJob,
+    active: ActiveJob,
+    error: Error,
+  ): Promise<void> {
+    if (this.active !== active) {
+      active.settle();
+      return;
+    }
+    clearTimeout(active.timer);
+    this.active = null;
+    this.appendLine(job, `[spawn error] ${error.message}`);
+    await this.finish(job, 'failed', null);
+    active.settle();
+  }
+
+  private async handleClose(
+    job: MlJob,
+    steps: JobStep[],
+    index: number,
+    step: JobStep,
+    active: ActiveJob,
+    code: number | null,
+    captured: string,
+  ): Promise<void> {
+    if (this.active !== active || job.status !== 'running') {
+      active.settle();
+      return;
+    }
+    clearTimeout(active.timer);
+    this.active = null;
+
+    if (active.cancelRequested) {
+      await this.finish(job, 'cancelled', null, {
+        reason: active.cancelReason ?? 'admin',
+      });
+      active.settle();
+      return;
+    }
+
+    if (step.captureTo) {
+      this.appendOutput(job, captured);
+      const target = step.captureTo(job.id);
+      const start = captured.indexOf('{');
+      const end = captured.lastIndexOf('}');
+      const json =
+        start >= 0 && end > start ? captured.slice(start, end + 1) : captured;
+      try {
+        writeFileSync(target, json, 'utf8');
+      } catch (error) {
+        this.appendLine(job, `[capture error] ${(error as Error).message}`);
+        await this.finish(job, 'failed', null);
+        active.settle();
         return;
       }
-      this.runStep(job, steps, index + 1);
-    });
+    }
+    if (code !== 0) {
+      if (code === 2 && job.task === 'gates') {
+        this.appendLine(job, '[blocked] readiness gates are blocked');
+        await this.finish(job, 'blocked', code);
+        active.settle();
+        return;
+      }
+      if (code === 2 && job.task === 'dataset') {
+        this.appendLine(
+          job,
+          '[blocked] readiness gates are blocked; resolve them before building the dataset',
+        );
+        await this.finish(job, 'blocked', code);
+        active.settle();
+        return;
+      }
+      if (code === 2 && job.task === 'benchmark') {
+        this.appendLine(
+          job,
+          '[blocked] readiness gates are blocked; resolve them before running the benchmark',
+        );
+      }
+      await this.finish(job, 'failed', code ?? null);
+      active.settle();
+      return;
+    }
+    this.runStep(job, steps, index + 1);
+    active.settle();
+  }
+
+  private dbArgs(): string[] {
+    return ['--db', this.connection.name || 'prescripto'];
   }
 
   private taskSpec(task: MlTaskId): TaskSpec {
@@ -275,20 +398,47 @@ export class MlJobsService implements OnModuleDestroy {
         return {
           writesArtifacts: false,
           steps: () => [
-            { command: pnpm, args: ['ml:gates', '--json'], cwd: backend },
+            {
+              command: pnpm,
+              args: ['ml:gates', '--json', ...this.dbArgs()],
+              cwd: backend,
+            },
           ],
         };
       case 'seed':
         return {
           gate: 'seed',
           writesArtifacts: false,
-          steps: () => [{ command: pnpm, args: ['ml:seed'], cwd: backend }],
+          steps: () => [
+            {
+              command: pnpm,
+              args: ['ml:seed', ...this.dbArgs()],
+              cwd: backend,
+            },
+          ],
         };
       case 'dataset':
         return {
           gate: 'write',
           writesArtifacts: true,
-          steps: () => [{ command: pnpm, args: ['ml:dataset'], cwd: backend }],
+          steps: () => [
+            {
+              command: pnpm,
+              args: ['ml:gates', '--json', ...this.dbArgs()],
+              cwd: backend,
+            },
+            {
+              command: pnpm,
+              args: [
+                'ml:dataset',
+                '--',
+                '--out',
+                join(ml, 'registry', 'dataset-v0.1.0.jsonl'),
+                ...this.dbArgs(),
+              ],
+              cwd: backend,
+            },
+          ],
         };
       case 'demand_dataset':
         return {
@@ -304,6 +454,7 @@ export class MlJobsService implements OnModuleDestroy {
                 'src/ml-serving/dataset/build-demand-dataset.ts',
                 '--out',
                 join(ml, 'registry', 'demand-seed.csv'),
+                ...this.dbArgs(),
               ],
               cwd: backend,
             },
@@ -318,7 +469,7 @@ export class MlJobsService implements OnModuleDestroy {
             return [
               {
                 command: pnpm,
-                args: ['ml:gates', '--json'],
+                args: ['ml:gates', '--json', ...this.dbArgs()],
                 cwd: backend,
                 captureTo: () => gatesFile,
               },
@@ -390,7 +541,34 @@ export class MlJobsService implements OnModuleDestroy {
     return { command: step.command, args: step.args };
   }
 
-  private finish(job: MlJob, status: MlJobStatus, exitCode: number | null): void {
+  private async recordAudit(
+    action: string,
+    job: MlJob,
+    meta: Record<string, unknown> = {},
+  ): Promise<void> {
+    const task = this.audit
+      .record({
+        actorId: 'admin',
+        role: 'admin',
+        action,
+        entityId: job.id,
+        meta: { task: job.task, ...meta },
+      })
+      .then(() => undefined);
+    this.pendingAudits.add(task);
+    try {
+      await task;
+    } finally {
+      this.pendingAudits.delete(task);
+    }
+  }
+
+  private async finish(
+    job: MlJob,
+    status: MlJobStatus,
+    exitCode: number | null,
+    meta: Record<string, unknown> = {},
+  ): Promise<void> {
     if (job.status !== 'running') return;
     job.status = status;
     job.exitCode = exitCode;
@@ -400,17 +578,21 @@ export class MlJobsService implements OnModuleDestroy {
       this.active = null;
     }
     this.cleanupCapture(job.id);
-    void this.audit
-      .record({
-        actorId: 'admin',
-        role: 'admin',
-        action: 'ml.job.finish',
-        entityId: job.id,
-        meta: { task: job.task, status, exitCode },
-      })
-      .catch((error: Error) =>
-        this.logger.warn(`audit ml.job.finish failed: ${error.message}`),
+    try {
+      await this.recordAudit('ml.job.finish', job, {
+        status,
+        exitCode,
+        ...meta,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `audit ml.job.finish failed: ${(error as Error).message}`,
       );
+      this.appendLine(
+        job,
+        `[audit error] no se pudo registrar el cierre: ${(error as Error).message}`,
+      );
+    }
   }
 
   private cleanupCapture(jobId: string): void {
@@ -425,7 +607,7 @@ export class MlJobsService implements OnModuleDestroy {
   private trimJobs(): void {
     while (this.order.length > MAX_JOBS) {
       const oldest = this.order.shift();
-      if (oldest && oldest !== this.active?.id) {
+      if (oldest && oldest !== this.active?.id && oldest !== this.starting) {
         this.jobs.delete(oldest);
         this.cleanupCapture(oldest);
       }
@@ -433,7 +615,7 @@ export class MlJobsService implements OnModuleDestroy {
   }
 
   private appendOutput(job: MlJob, chunk: string): void {
-    const clean = chunk.replace(/\u001b\[[0-9;]*m/g, '');
+    const clean = chunk.replace(ANSI_COLOR_PATTERN, '');
     for (const raw of clean.split(/\r?\n/)) {
       if (raw.trim()) this.appendLine(job, raw);
     }
