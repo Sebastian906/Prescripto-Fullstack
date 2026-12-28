@@ -11,11 +11,13 @@ const { dToken } = useDoctorContext()
 </script>
 
 <template>
-    <div v-if="aToken || dToken" class="bg-indigo-100 min-h-screen">
+    <div v-if="aToken || dToken" class="bg-indigo-100 min-h-screen flex flex-col">
         <Navbar />
-        <div class="flex items-start">
+        <div class="flex flex-1 items-stretch">
             <Sidebar />
-            <RouterView />
+            <div class="flex flex-1 min-w-0">
+                <RouterView />
+            </div>
         </div>
     </div>
     <div v-else>

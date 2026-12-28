@@ -12,4 +12,5 @@ registry/*.jsonl
 registry/dataset_manifest.json
 registry/*.manifest.json
 registry/*.csv
+registry/g5-attestation.json
 reports/*.md

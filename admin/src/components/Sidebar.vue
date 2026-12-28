@@ -16,6 +16,7 @@ const adminNavItems = [
     { to: '/doctor-list', icon: assets.people_icon, labelKey: 'sidebar.doctorsList' },
     { to: '/specialities', icon: assets.speciality_icon, labelKey: 'sidebar.specialities' },
     { to: '/admin-reports', icon: assets.report_icon, labelKey: 'sidebar.reports' },
+    { to: '/admin-ml', icon: assets.analytics_icon, labelKey: 'sidebar.mlLab' },
     { to: '/admin-notifications', icon: assets.notification_icon, labelKey: 'sidebar.notifications' },
     { to: '/admin-chat', icon: assets.chat_icon, labelKey: 'sidebar.liveChat' },
 ]
@@ -31,7 +32,7 @@ const doctorNavItems = [
 </script>
 
 <template>
-    <div class="min-h-screen bg-indigo-100 border-r border-neutral-400">
+    <div class="flex flex-col self-stretch bg-indigo-100 border-r border-neutral-400">
         <ul v-if="aToken" class="text-neutral-500 mt-5">
             <li v-for="item in adminNavItems" :key="item.to">
                 <RouterLink :to="item.to" v-slot="{ isActive, href, navigate }" custom>

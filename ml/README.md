@@ -118,22 +118,13 @@ zero rows; an empty band is a data-quality signal, not a hard failure.
 ```bash
 cd backend
 
-# 1. Generate the gate report. G1-G4 are measured here; G5 is always
-#    DESCONOCIDO because this script cannot run pnpm. Keep G5 in the report:
-#    an unknown G5 blocks the segmentation gate.
-pnpm ml:gates --json > ../ml/gates.json
+# 1. Tooling verification + attestation. Runs eslint, prettier --check,
+#    jest src/tests and build, and writes ../ml/registry/g5-attestation.json.
+pnpm ml:g5:attest
 
-# 2. Tooling verification + attestation. Run the checks named by G5, then
-#    record the evidence in the G5 row of the same report (status "PASA" and
-#    the command/CI run). A CI-generated report with verified G5 evidence is
-#    also valid. Do not remove G5 or bypass the gate.
-pnpm lint
-pnpm exec eslint "scripts/segmentation-aggregate.ts"
-pnpm exec prettier --check "scripts/segmentation-aggregate.ts"
-pnpm test
-pnpm build
-# Edit ../ml/gates.json: G5 -> { "id": "G5", "status": "PASA",
-#   "evidence": "lint+test+build: <run-id>" }
+# 2. Generate the gate report. G1-G4 are measured here; G5 reads the
+#    attestation and becomes PASA only if lint/prettier/jest/build passed.
+pnpm ml:gates --json > ../ml/gates.json
 
 # 3. Build the feature file only after G5 is PASA in the report.
 #    Default: ../ml/registry/segmentation-features-v0.2.0.jsonl
@@ -149,10 +140,12 @@ python pipeline/segmentation/segment.py \
   --version v0.2.0
 ```
 
-`check-ml-gates.ts` always emits `G5 = DESCONOCIDO`; that is intentional. The
-aggregate still requires every required gate to be `PASA`, so the report must
-carry a verified G5 attestation (manual after the checks, or from CI) before
-feature generation. Removing G5 or relaxing the gate is not supported.
+G5 is `PASA` only when `ml/registry/g5-attestation.json` exists, records
+successful `lint`, `prettier`, `jest` and `build` checks, and is fresh
+(`ML_G5_MAX_AGE_HOURS`, default 168). Without a valid attestation it is
+`DESCONOCIDO` or `NO PASA` and blocks the aggregate. The attestation is
+gitignored; run `pnpm ml:g5:attest` before `pnpm ml:gates`. Removing G5 or
+relaxing the gate is not supported.
 
 `--smoke` runs the whole pipeline on a fixture. It requires `--out` outside
 `registry/` and always writes `conclusive: false`:
