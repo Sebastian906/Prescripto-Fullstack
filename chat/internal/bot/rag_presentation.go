@@ -67,48 +67,48 @@ var sectionRoutes = map[string][]string{
 	"Additional Resources":                         {"/contact"},
 	"Getting More Help":                            {"/contact"},
 	// Manual de usuario (español)
-	"Qué Puedes Hacer":                                      {"/doctors", "/my-appointments"},
-	"Navegación del Sistema":                                {"/"},
-	"Menú Principal":                                        {"/"},
-	"Diseño de la Interfaz":                                 {"/"},
-	"Registro y Autenticación":                              {"/login"},
-	"Creando Tu Cuenta":                                     {"/login"},
-	"Autenticación OAuth":                                   {"/login"},
-	"Restableciendo Tu Contraseña":                          {"/login"},
-	"Actualizando Tu Perfil":                                {"/my-profile"},
-	"Búsqueda y Exploración de Doctores":                    {"/doctors"},
-	"Accediendo al Directorio de Doctores":                  {"/doctors"},
-	"Funcionalidad de Búsqueda":                             {"/doctors"},
-	"Opciones de Filtrado":                                  {"/doctors"},
-	"Descripción General del Perfil del Doctor":             {"/doctors"},
-	"Viendo el Perfil Completo del Doctor":                  {"/doctors"},
-	"Comparando Doctores":                                   {"/doctors"},
-	"Reserva de Citas":                                      {"/doctors"},
-	"Iniciando el Proceso de Reserva":                       {"/doctors"},
-	"Paso 1: Seleccionar Fecha de Cita":                     {"/doctors"},
-	"Paso 2: Seleccionar Hora de Cita":                      {"/doctors"},
-	"Paso 3: Ingresa Tu Información":                        {"/doctors"},
-	"Paso 4: Resumen de Cita":                               {"/doctors"},
-	"Paso 5: Pago y Confirmación":                           {"/my-appointments"},
-	"Confirmación de Reserva":                               {"/my-appointments"},
-	"Gestión de Citas":                                      {"/my-appointments"},
-	"Accediendo Tus Citas":                                  {"/my-appointments"},
-	"Estado de Cita":                                        {"/my-appointments"},
-	"Detalles de Cita":                                      {"/my-appointments"},
-	"Reprogramando una Cita":                                {"/my-appointments"},
-	"Cancelando una Cita":                                   {"/my-appointments"},
-	"Recordatorios de Cita":                                 {"/my-appointments"},
-	"Caso de Uso 1: Reservando Tu Primera Cita":             {"/doctors", "/my-appointments"},
-	"Caso de Uso 2: Reprogramando una Cita":                 {"/my-appointments"},
-	"Caso de Uso 3: Encontrando un Especialista Asequible":  {"/doctors"},
-	"Caso de Uso 5: Visualizando Historial de Citas":        {"/my-appointments"},
-	"Cuenta y Autenticación":                                {"/login"},
-	"Doctores y Citas":                                      {"/doctors", "/my-appointments"},
-	"Pagos y Honorarios":                                    {"/my-appointments"},
-	"Soporte por Chat":                                      {"/contact"},
-	"Soporte y Chat":                                        {"/contact"},
-	"Recursos Adicionales":                                  {"/contact"},
-	"Obtener Más Ayuda":                                     {"/contact"},
+	"Qué Puedes Hacer":                                     {"/doctors", "/my-appointments"},
+	"Navegación del Sistema":                               {"/"},
+	"Menú Principal":                                       {"/"},
+	"Diseño de la Interfaz":                                {"/"},
+	"Registro y Autenticación":                             {"/login"},
+	"Creando Tu Cuenta":                                    {"/login"},
+	"Autenticación OAuth":                                  {"/login"},
+	"Restableciendo Tu Contraseña":                         {"/login"},
+	"Actualizando Tu Perfil":                               {"/my-profile"},
+	"Búsqueda y Exploración de Doctores":                   {"/doctors"},
+	"Accediendo al Directorio de Doctores":                 {"/doctors"},
+	"Funcionalidad de Búsqueda":                            {"/doctors"},
+	"Opciones de Filtrado":                                 {"/doctors"},
+	"Descripción General del Perfil del Doctor":            {"/doctors"},
+	"Viendo el Perfil Completo del Doctor":                 {"/doctors"},
+	"Comparando Doctores":                                  {"/doctors"},
+	"Reserva de Citas":                                     {"/doctors"},
+	"Iniciando el Proceso de Reserva":                      {"/doctors"},
+	"Paso 1: Seleccionar Fecha de Cita":                    {"/doctors"},
+	"Paso 2: Seleccionar Hora de Cita":                     {"/doctors"},
+	"Paso 3: Ingresa Tu Información":                       {"/doctors"},
+	"Paso 4: Resumen de Cita":                              {"/doctors"},
+	"Paso 5: Pago y Confirmación":                          {"/my-appointments"},
+	"Confirmación de Reserva":                              {"/my-appointments"},
+	"Gestión de Citas":                                     {"/my-appointments"},
+	"Accediendo Tus Citas":                                 {"/my-appointments"},
+	"Estado de Cita":                                       {"/my-appointments"},
+	"Detalles de Cita":                                     {"/my-appointments"},
+	"Reprogramando una Cita":                               {"/my-appointments"},
+	"Cancelando una Cita":                                  {"/my-appointments"},
+	"Recordatorios de Cita":                                {"/my-appointments"},
+	"Caso de Uso 1: Reservando Tu Primera Cita":            {"/doctors", "/my-appointments"},
+	"Caso de Uso 2: Reprogramando una Cita":                {"/my-appointments"},
+	"Caso de Uso 3: Encontrando un Especialista Asequible": {"/doctors"},
+	"Caso de Uso 5: Visualizando Historial de Citas":       {"/my-appointments"},
+	"Cuenta y Autenticación":                               {"/login"},
+	"Doctores y Citas":                                     {"/doctors", "/my-appointments"},
+	"Pagos y Honorarios":                                   {"/my-appointments"},
+	"Soporte por Chat":                                     {"/contact"},
+	"Soporte y Chat":                                       {"/contact"},
+	"Recursos Adicionales":                                 {"/contact"},
+	"Obtener Más Ayuda":                                    {"/contact"},
 }
 
 // presentRAGAnswer keeps the old string-only contract for existing callers.
@@ -138,8 +138,9 @@ func presentRAGAnswerMeta(raw string, idx *rag.Index, lang string) (string, []So
 		if es {
 			label = fmt.Sprintf("%s — «%s»", sourceDoc(ch.Doc, es), ch.Section)
 		}
-		if !seenSource[label] {
-			seenSource[label] = true
+		sourceKey := ch.Doc + "\x00" + ch.Section
+		if !seenSource[sourceKey] {
+			seenSource[sourceKey] = true
 			sourceTexts = append(sourceTexts, label)
 			sources = append(sources, SourceRef{
 				Doc:     ch.Doc,
@@ -201,7 +202,7 @@ func sourceDoc(doc string, es bool) string {
 		return "User Manual"
 	case "manual_de_usuario":
 		if es {
-			return "Manual de usuario"
+			return "Manual de usuario (español)"
 		}
 		return "Spanish User Manual"
 	default:

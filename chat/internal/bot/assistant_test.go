@@ -220,7 +220,7 @@ func TestAssistantExposesSpanishManualMetadata(t *testing.T) {
 	if len(got.Metadata.Sources) != 1 {
 		t.Fatalf("sources = %+v, want 1", got.Metadata.Sources)
 	}
-	if got.Metadata.Sources[0].Label != "Manual de usuario — «Qué Puedes Hacer»" {
+	if got.Metadata.Sources[0].Label != "Manual de usuario (español) — «Qué Puedes Hacer»" {
 		t.Fatalf("source label = %q", got.Metadata.Sources[0].Label)
 	}
 	if len(got.Metadata.Links) != 2 {

@@ -496,7 +496,29 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 	})
 
 	if conv.Status == repository.StatusWithAdmin {
-		return
+		h.mu.RLock()
+		adminOnline := false
+		for other := range h.rooms[c.conversationID] {
+			if other.role == "admin" {
+				adminOnline = true
+				break
+			}
+		}
+		h.mu.RUnlock()
+		if adminOnline {
+			return
+		}
+		// ponytail: admin left without closing; hand the chat back to the bot.
+		if err := h.repo.UpdateStatus(ctx, c.conversationID, repository.StatusBot); err != nil {
+			h.sendFailure(c)
+			return
+		}
+		conv.Status = repository.StatusBot
+		conv.BotState = "awaiting_topic"
+		if err := h.repo.UpdateBotState(ctx, c.conversationID, conv.BotState); err != nil {
+			h.sendFailure(c)
+			return
+		}
 	}
 
 	if conv.Status == repository.StatusWaitingAdmin {
@@ -538,11 +560,11 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 
 	meta := convertMetadata(botResp.Metadata)
 	botMsg := repository.Message{
-		ID:       primitive.NewObjectID(),
-		Sender:   "bot",
-		SenderID: "bot",
-		Content:  botResp.Text,
-		Metadata: &meta,
+		ID:        primitive.NewObjectID(),
+		Sender:    "bot",
+		SenderID:  "bot",
+		Content:   botResp.Text,
+		Metadata:  &meta,
 		CreatedAt: time.Now(),
 	}
 	if err := h.repo.AppendMessage(persistCtx, c.conversationID, botMsg); err != nil {

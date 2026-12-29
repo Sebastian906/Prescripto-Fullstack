@@ -190,7 +190,7 @@
         "user": "Usuario",
         "admin": "Tú",
         "intentRag": "RAG · manual",
-        "intentFallback": "Fallback",
+        "intentFallback": "Respuesta alternativa",
         "intentEscalate": "Escalado a humano",
         "intentAdminJoined": "Asesor conectado",
         "aiStatus": "Estado IA",

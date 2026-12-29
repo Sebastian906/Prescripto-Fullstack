@@ -17,7 +17,11 @@ import (
 // both prices and a positive monthly cap) and the corpus loads. Any failure
 // leaves the hub on the rules engine.
 func wireRAG(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) aiRuntime {
-	status := aiRuntime{RAGTopK: cfg.RAGTopK}
+	topK := cfg.RAGTopK
+	if topK <= 0 {
+		topK = 4
+	}
+	status := aiRuntime{RAGTopK: topK}
 	if !cfg.LLMEnabled() {
 		log.Printf("rag: disabled (set LLM_API_KEY, LLM_MODEL, LLM_PRICE_* and LLM_MONTHLY_CAP_USD to enable)")
 		return status
@@ -54,14 +58,14 @@ func wireRAG(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) aiRunti
 		RAG: &rag.Answerer{
 			Index:     rag.NewIndex(corpus),
 			LLM:       guard,
-			TopK:      cfg.RAGTopK,
+			TopK:      topK,
 			MaxTokens: cfg.LLMMaxTokens,
 			Timeout:   cfg.LLMTimeout(),
 		},
 	})
 	status.RAGEnabled = true
 	status.RAGChunks = corpus.Len()
-	status.RAGTopK = cfg.RAGTopK
-	log.Printf("rag: enabled chunks=%d topk=%d capUSD=%.2f", corpus.Len(), cfg.RAGTopK, cfg.LLMMonthlyCapUSD)
+	status.RAGTopK = topK
+	log.Printf("rag: enabled chunks=%d topk=%d capUSD=%.2f", corpus.Len(), topK, cfg.LLMMonthlyCapUSD)
 	return status
 }

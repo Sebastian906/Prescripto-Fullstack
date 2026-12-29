@@ -33,6 +33,8 @@ Prescripto simplifica el proceso de encontrar doctores calificados y programar c
 
 ## Primeros Pasos
 
+Esta sección te ayuda a configurar tu dispositivo y comenzar a usar Prescripto.
+
 ### Requisitos del Sistema
 
 - Navegador web moderno (Chrome, Firefox, Safari o Edge)
@@ -52,6 +54,8 @@ Prescripto funciona mejor en:
 - Tabletas y navegadores móviles (diseño responsivo optimizado)
 
 ## Tipos de Usuario
+
+Prescripto tiene tres roles de usuario, cada uno con sus propios permisos y funciones.
 
 ### Paciente/Cliente
 El usuario principal del sistema que:
@@ -78,6 +82,8 @@ Gestor del sistema que:
 - Proporciona soporte a través de chat
 
 ## Navegación del Sistema
+
+Esta sección explica el menú principal y el diseño de la interfaz que se utilizan en toda la plataforma.
 
 ### Menú Principal
 
@@ -111,6 +117,8 @@ La navegación principal típicamente incluye:
 ![Diagrama de Casos de Uso de Pacientes](./images/patient-case.svg)
 
 ## Registro y Autenticación
+
+Esta sección cubre cómo crear una cuenta, iniciar sesión y mantener tu perfil actualizado.
 
 ### Creando Tu Cuenta
 
@@ -216,6 +224,8 @@ Después de realizar actualizaciones, haz clic en "Guardar Cambios" o "Actualiza
 
 ## Búsqueda y Exploración de Doctores
 
+Esta sección explica cómo encontrar, filtrar y comparar doctores antes de reservar.
+
 ### Accediendo al Directorio de Doctores
 
 1. Haz clic en "Doctores" en la navegación principal
@@ -310,6 +320,8 @@ Al explorar la lista de doctores, ves:
 6. Elige el doctor que mejor se ajuste a tus necesidades
 
 ## Reserva de Citas
+
+Esta sección te guía paso a paso para programar una cita.
 
 ### Iniciando el Proceso de Reserva
 
@@ -410,6 +422,8 @@ Recibes un correo electrónico conteniendo:
 
 ## Gestión de Citas
 
+Esta sección explica cómo ver, dar seguimiento, reprogramar o cancelar tus citas.
+
 ### Accediendo Tus Citas
 
 1. Haz clic en "Mis Citas" en la navegación principal
@@ -486,6 +500,8 @@ Haz clic en cualquier cita para ver:
 
 ## Soporte por Chat
 
+Esta sección describe los modos de chat disponibles y cómo te ayudan el asistente y el equipo de soporte.
+
 ### Tipos de Modos de Chat
 
 Prescripto ofrece dos modos de chat:
@@ -556,6 +572,8 @@ Prescripto ofrece dos modos de chat:
 - Permite tiempo para respuestas
 
 ## Casos de Uso Comunes
+
+Los siguientes ejemplos muestran cómo los pacientes usan Prescripto para tareas comunes.
 
 ### Caso de Uso 1: Reservando Tu Primera Cita
 
@@ -664,7 +682,11 @@ Prescripto ofrece dos modos de chat:
 
 ## Resolución de Problemas
 
+Esta sección enumera problemas comunes y cómo resolverlos.
+
 ### Problemas Comunes y Soluciones
+
+Encuentra soluciones rápidas a los problemas más comunes que enfrentan los usuarios en Prescripto.
 
 #### Problema: Olvidé Contraseña
 
@@ -753,6 +775,8 @@ Prescripto ofrece dos modos de chat:
 6. Contacta soporte directamente por correo si chat no disponible
 
 ## Preguntas Frecuentes
+
+Respuestas a preguntas frecuentes sobre cuentas, doctores, pagos y privacidad.
 
 ### Cuenta y Autenticación
 
@@ -851,6 +875,8 @@ R: Prescripto almacena solo información de contacto y cita, no registros médic
 ---
 
 ## Recursos Adicionales
+
+Guía adicional y opciones de contacto si necesitas más ayuda.
 
 ### Obtener Más Ayuda
 
