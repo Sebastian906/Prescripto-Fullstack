@@ -169,3 +169,64 @@ func TestAssistantNilRAGFallsBackToRules(t *testing.T) {
 		t.Fatalf("intent = %q, want greeting", got.Metadata.Intent)
 	}
 }
+
+func TestAssistantExposesStructuredRAGMetadata(t *testing.T) {
+	doc := "# What You Can Do\nBook a doctor and manage your appointments.\n"
+	idx := rag.NewIndex(rag.NewCorpus(rag.Parse("user_manual", doc)))
+	assistant := &Assistant{RAG: &rag.Answerer{
+		Index: idx,
+		LLM:   botTestAdapter{text: "Book a doctor [user_manual §1]."},
+		TopK:  1,
+	}}
+
+	got := assistant.Answer(context.Background(), NewEngine("es"), "how do i book an appointment", "awaiting_topic")
+	if got.Metadata.Intent != string(IntentRAGAnswer) {
+		t.Fatalf("intent = %q, want %q", got.Metadata.Intent, IntentRAGAnswer)
+	}
+	if len(got.Metadata.Sources) != 1 {
+		t.Fatalf("sources = %+v, want 1", got.Metadata.Sources)
+	}
+	src := got.Metadata.Sources[0]
+	if src.Doc != "user_manual" || src.Section != "What You Can Do" {
+		t.Fatalf("source = %+v", src)
+	}
+	if src.Label != "Manual de usuario — «What You Can Do»" {
+		t.Fatalf("source label = %q", src.Label)
+	}
+	if len(got.Metadata.Links) != 2 {
+		t.Fatalf("links = %+v, want 2", got.Metadata.Links)
+	}
+	if got.Metadata.Links[0].Route != "/doctors" || got.Metadata.Links[0].Label != "Buscar médicos" {
+		t.Fatalf("first link = %+v", got.Metadata.Links[0])
+	}
+	if got.Metadata.Links[1].Route != "/my-appointments" || got.Metadata.Links[1].Label != "Mis citas" {
+		t.Fatalf("second link = %+v", got.Metadata.Links[1])
+	}
+}
+
+func TestAssistantExposesSpanishManualMetadata(t *testing.T) {
+	doc := "# Qué Puedes Hacer\nReserva una cita con un doctor y gestiona tus citas.\n"
+	idx := rag.NewIndex(rag.NewCorpus(rag.Parse("manual_de_usuario", doc)))
+	assistant := &Assistant{RAG: &rag.Answerer{
+		Index: idx,
+		LLM:   botTestAdapter{text: "Reserva una cita con un doctor [manual_de_usuario §1]."},
+		TopK:  1,
+	}}
+
+	got := assistant.Answer(context.Background(), NewEngine("es"), "¿cómo reservo una cita?", "awaiting_topic")
+	if got.Metadata.Intent != string(IntentRAGAnswer) {
+		t.Fatalf("intent = %q, want %q", got.Metadata.Intent, IntentRAGAnswer)
+	}
+	if len(got.Metadata.Sources) != 1 {
+		t.Fatalf("sources = %+v, want 1", got.Metadata.Sources)
+	}
+	if got.Metadata.Sources[0].Label != "Manual de usuario (español) — «Qué Puedes Hacer»" {
+		t.Fatalf("source label = %q", got.Metadata.Sources[0].Label)
+	}
+	if len(got.Metadata.Links) != 2 {
+		t.Fatalf("links = %+v, want 2", got.Metadata.Links)
+	}
+	if got.Metadata.Links[0].Route != "/doctors" || got.Metadata.Links[1].Route != "/my-appointments" {
+		t.Fatalf("links = %+v", got.Metadata.Links)
+	}
+}

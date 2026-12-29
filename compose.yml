@@ -64,9 +64,10 @@ services:
       MONGODB_URI: "mongodb://mongo:27017/prescripto?replicaSet=rs0"
       CHAT_DB: "prescripto"
       CHAT_ALLOWED_ORIGINS: "${CHAT_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}"
-      RAG_CORPUS_PATHS: "/app/docs/USER_MANUAL.md"
+      RAG_CORPUS_PATHS: "/app/docs/USER_MANUAL.md,/app/docs/MANUAL_DE_USUARIO.md"
     volumes:
       - ./docs/USER_MANUAL.md:/app/docs/USER_MANUAL.md:ro
+      - ./docs/MANUAL_DE_USUARIO.md:/app/docs/MANUAL_DE_USUARIO.md:ro
     ports:
       - "4000:4000"
     depends_on:

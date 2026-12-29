@@ -37,10 +37,23 @@ type Option struct {
 	Value string `json:"value"`
 }
 
+type SourceRef struct {
+	Doc     string `json:"doc"`
+	Section string `json:"section"`
+	Label   string `json:"label"`
+}
+
+type LinkRef struct {
+	Route string `json:"route"`
+	Label string `json:"label"`
+}
+
 type Metadata struct {
-	Action string `json:"action,omitempty"`
-	Route  string `json:"route,omitempty"`
-	Intent string `json:"intent"`
+	Action  string      `json:"action,omitempty"`
+	Route   string      `json:"route,omitempty"`
+	Intent  string      `json:"intent"`
+	Sources []SourceRef `json:"sources,omitempty"`
+	Links   []LinkRef   `json:"links,omitempty"`
 }
 
 type Engine struct {

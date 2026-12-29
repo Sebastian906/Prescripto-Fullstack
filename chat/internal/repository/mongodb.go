@@ -40,10 +40,23 @@ type Message struct {
 	CreatedAt time.Time          `bson:"createdAt"          json:"createdAt"`
 }
 
+type SourceRef struct {
+	Doc     string `bson:"doc"     json:"doc"`
+	Section string `bson:"section" json:"section"`
+	Label   string `bson:"label"   json:"label"`
+}
+
+type LinkRef struct {
+	Route string `bson:"route" json:"route"`
+	Label string `bson:"label" json:"label"`
+}
+
 type BotMetadata struct {
-	Action string `bson:"action,omitempty" json:"action,omitempty"`
-	Route  string `bson:"route,omitempty"  json:"route,omitempty"`
-	Intent string `bson:"intent,omitempty" json:"intent,omitempty"`
+	Action  string      `bson:"action,omitempty"  json:"action,omitempty"`
+	Route   string      `bson:"route,omitempty"   json:"route,omitempty"`
+	Intent  string      `bson:"intent,omitempty"  json:"intent,omitempty"`
+	Sources []SourceRef `bson:"sources,omitempty" json:"sources,omitempty"`
+	Links   []LinkRef   `bson:"links,omitempty"   json:"links,omitempty"`
 }
 
 type Conversation struct {

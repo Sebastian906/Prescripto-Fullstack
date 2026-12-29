@@ -35,9 +35,14 @@ func (a *Assistant) Answer(ctx context.Context, e *Engine, msg, state string) Re
 	res, err := a.RAG.Generate(ctx, msg, e.Lang())
 	switch {
 	case err == nil && res.Text != "":
+		text, sources, links := presentRAGAnswerMeta(res.Text, a.RAG.Index, e.Lang())
 		return Response{
-			Text:      presentRAGAnswer(res.Text, a.RAG.Index, e.Lang()),
-			Metadata:  Metadata{Intent: string(IntentRAGAnswer)},
+			Text: text,
+			Metadata: Metadata{
+				Intent:  string(IntentRAGAnswer),
+				Sources: sources,
+				Links:   links,
+			},
 			NextState: state,
 		}
 	case errors.Is(err, rag.ErrEscalate):

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -95,41 +96,59 @@ func (v *Validator) ValidateAdmin(tokenStr string) (*Claims, error) {
 	if tokenStr == "" {
 		return nil, errors.New("empty admin token")
 	}
-	// Try parsing as a standard JWT first (handles tokens created by jwt libraries)
-	for _, secret := range v.candidates() {
-		var mapClaims jwt.MapClaims
-		token, err := jwt.ParseWithClaims(tokenStr, &mapClaims, func(t *jwt.Token) (any, error) {
-			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-			}
-			return secret, nil
-		})
-		if err == nil && token.Valid {
-			userID, _ := mapClaims["id"].(string)
-			role := "admin"
-			if r, ok := mapClaims["role"].(string); ok && r != "" {
-				role = r
-			}
-			if userID == "" {
-				userID = "admin"
-			}
-			return &Claims{UserID: userID, Role: role}, nil
-		}
-	}
 
-	// Fallback to legacy HMAC verification (keeps compatibility with older tokens)
 	parts := strings.Split(tokenStr, ".")
 	if len(parts) != 3 {
 		return nil, errors.New("invalid token format")
 	}
 
-	header := parts[0]
-	payload := parts[1]
-	signature := parts[2]
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, errors.New("invalid token payload")
+	}
 
-	message := header + "." + payload
+	// Tokens emitidos por el backend para pacientes/doctores son objetos JSON
+	// con "id". Solo se aceptan si además traen role "admin".
+	var objectPayload map[string]any
+	if err := json.Unmarshal(payloadBytes, &objectPayload); err == nil {
+		for _, secret := range v.candidates() {
+			var mapClaims jwt.MapClaims
+			token, parseErr := jwt.ParseWithClaims(tokenStr, &mapClaims, func(t *jwt.Token) (any, error) {
+				if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+					return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
+				}
+				return secret, nil
+			})
+			if parseErr != nil || !token.Valid {
+				continue
+			}
+
+			role, _ := mapClaims["role"].(string)
+			if role != "admin" {
+				return nil, errors.New("admin role required")
+			}
+
+			userID, _ := mapClaims["id"].(string)
+
+			if userID == "" {
+				userID = "admin"
+			}
+			return &Claims{UserID: userID, Role: "admin"}, nil
+		}
+		return nil, errors.New("invalid token signature")
+	}
+
+	// El login admin del backend firma un payload string crudo:
+	// ADMIN_EMAIL + ADMIN_PASSWORD. No es un objeto JSON.
+	// Solo este formato puede usar el fallback legacy.
+	if len(payloadBytes) == 0 {
+		return nil, errors.New("invalid token payload")
+	}
+
+	message := parts[0] + "." + parts[1]
 	for _, secret := range v.candidates() {
-		if signature == calculateHMAC(message, secret) {
+		expected := calculateHMAC(message, secret)
+		if hmac.Equal([]byte(parts[2]), []byte(expected)) {
 			return &Claims{UserID: "admin", Role: "admin"}, nil
 		}
 	}

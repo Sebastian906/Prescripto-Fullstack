@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useContext } from 'react'
+import { useState, useEffect, useRef, useContext, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useChat } from '../hooks/useChat'
 import { AppContext } from '../context/AppContext'
@@ -18,11 +18,64 @@ function senderIcon(sender) {
     if (sender === 'admin') return adminIcon
     return userIcon
 }
+
+const RAG_FOOTER = /\n\n(?:Source|Fuente):\s*([\s\S]*?)(?:\n\n(?:Go to|Ir a):\s*([\s\S]*))?$/
+
+function stripRagFooter(content = '') {
+    const raw = String(content ?? '')
+    const clean = raw.trimEnd()
+    const match = clean.match(RAG_FOOTER)
+    return match ? clean.slice(0, match.index).trim() : raw
+}
+
+function parseRag(content = '') {
+    const raw = String(content ?? '')
+    const clean = raw.trimEnd()
+    const match = clean.match(RAG_FOOTER)
+    if (!match) return { body: raw, sources: [], links: [] }
+
+    const sources = match[1].split(/;\s*/).filter(Boolean)
+    const links = [...(match[2] ?? '').matchAll(/\[([^\]]+)\]\((\/[^)]+)\)/g)]
+        .map(([, label, href]) => ({ label, href }))
+
+    return { body: stripRagFooter(raw), sources, links }
+}
+
+function ragParts(msg) {
+    const structuredSources = msg.metadata?.sources ?? []
+    const structuredLinks = msg.metadata?.links ?? []
+
+    if (structuredSources.length > 0 || structuredLinks.length > 0) {
+        return {
+            body: stripRagFooter(msg.content),
+            sources: structuredSources.map((s) => s.label ?? `${s.doc} — ${s.section}`),
+            links: structuredLinks.map((l) => ({ label: l.label, href: l.route })),
+        }
+    }
+
+    if (msg.metadata?.intent === 'rag_answer') {
+        return parseRag(msg.content)
+    }
+
+    return { body: msg.content, sources: [], links: [] }
+}
+
 const ChatWidget = () => {
     const { token } = useContext(AppContext)
     const { t, i18n } = useTranslation()
     const navigate = useNavigate()
     const { messages, status, send, sendOption, isConnected, needsManualRetry, manualRetry } = useChat(token, i18n.language)
+    const handoff = useMemo(() => {
+        const human = messages.some(m =>
+            m.sender === 'admin' ||
+            m.event === 'admin_joined' ||
+            m.metadata?.intent === 'admin_joined'
+        )
+        if (human) return 'human'
+
+        const escalated = messages.some(m => m.metadata?.action === 'escalate')
+        return escalated ? 'waiting' : null
+    }, [messages])
     const [open, setOpen] = useState(false)
     const [input, setInput] = useState('')
     const bottomRef = useRef(null)
@@ -103,7 +156,11 @@ const ChatWidget = () => {
                     <div className="flex-1 min-w-0">
                         <p className="font-semibold text-sm leading-tight truncate">{t('chat.title')}</p>
                         <p className="text-xs text-indigo-200 capitalize">
-                            {status === 'open' ? t('chat.online') : status}
+                            {handoff === 'human'
+                                ? t('chat.humanAgent')
+                                : handoff === 'waiting'
+                                    ? t('chat.waitingAgent')
+                                    : status === 'open' ? t('chat.online') : status}
                         </p>
                     </div>
                     <button
@@ -115,6 +172,11 @@ const ChatWidget = () => {
                         </svg>
                     </button>
                 </div>
+                {handoff === 'waiting' && (
+                    <div className="px-4 py-1.5 bg-amber-50 border-b border-amber-100 text-[11px] text-amber-700 shrink-0">
+                        {t('chat.waitingAgentBanner')}
+                    </div>
+                )}
                 {needsManualRetry && (
                     <div className="px-4 py-2 bg-red-50 border-b border-red-100 flex items-center justify-between gap-2 shrink-0">
                         <span className="text-xs text-red-600">{t('chat.reconnectFailed')}</span>
@@ -135,6 +197,8 @@ const ChatWidget = () => {
                     {messages.map((msg) => {
                         const isUser = msg.sender === 'user'
                         const isAdmin = msg.sender === 'admin'
+                        const { body, sources, links } = ragParts(msg)
+                        const isRag = msg.metadata?.intent === 'rag_answer' || sources.length > 0 || links.length > 0
                         return (
                             <div key={msg.id} className={`flex gap-2 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
                                 <div className={`
@@ -150,9 +214,16 @@ const ChatWidget = () => {
                                 </div>
                                 <div className={`flex flex-col gap-1.5 max-w-[78%] ${isUser ? 'items-end' : 'items-start'}`}>
                                     {!isUser && (
-                                        <span className="text-[10px] text-slate-400 px-1 font-medium uppercase tracking-wide">
-                                            {isAdmin ? 'Admin' : 'Bot'}
-                                        </span>
+                                        <div className="flex items-center gap-2 px-1">
+                                            <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">
+                                                {isAdmin ? 'Admin' : 'Bot'}
+                                            </span>
+                                            {isRag && (
+                                                <span className="text-[10px] font-medium text-indigo-500">
+                                                    {t('chat.ragBadge')}
+                                                </span>
+                                            )}
+                                        </div>
                                     )}
                                     <div className={`
                                         px-4 py-2.5 text-sm leading-relaxed
@@ -185,9 +256,31 @@ const ChatWidget = () => {
                                                 ),
                                             }}
                                         >
-                                            {msg.content}
+                                            {body}
                                         </ReactMarkdown>
                                     </div>
+                                    {isRag && (sources.length > 0 || links.length > 0) && (
+                                        <div className="flex flex-wrap gap-1.5 px-1">
+                                            {sources.map((src) => (
+                                                <span
+                                                    key={src}
+                                                    title={src}
+                                                    className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 max-w-60 truncate"
+                                                >
+                                                    {src}
+                                                </span>
+                                            ))}
+                                            {links.map((link) => (
+                                                <Link
+                                                    key={link.href}
+                                                    to={link.href}
+                                                    className="text-[10px] px-2 py-0.5 rounded-full bg-white text-indigo-600 border border-indigo-200 hover:bg-indigo-50"
+                                                >
+                                                    {link.label}
+                                                </Link>
+                                            ))}
+                                        </div>
+                                    )}
                                     {msg.options?.length > 0 && (
                                         <div className="flex flex-wrap gap-1.5 mt-0.5">
                                             {msg.options.map((opt, idx) => (
@@ -252,6 +345,9 @@ const ChatWidget = () => {
                         </svg>
                     </button>
                 </div>
+                <p className="px-4 pb-2 text-[10px] text-slate-400 text-center leading-snug">
+                    {t('chat.disclaimer')}
+                </p>
             </div>
         </>
     )

@@ -228,7 +228,12 @@
         "loginPrompt": "Please log in to start chatting with our assistant.",
         "connecting": "Connecting to chat…",
         "reconnectFailed": "Connection lost. Check your network and try again.",
-        "retry": "Retry"
+        "retry": "Retry",
+        "ragBadge": "Based on the user manual",
+        "waitingAgent": "Connecting you to a person…",
+        "humanAgent": "Human support",
+        "waitingAgentBanner": "A support agent will join shortly. You can keep writing here.",
+        "disclaimer": "Informational assistant. It does not replace medical advice; avoid sharing sensitive clinical details."
     },
     "relatedDoctors": {
         "title": "Related Doctors",
