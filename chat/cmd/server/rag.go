@@ -16,10 +16,11 @@ import (
 // wireRAG enables the RAG-first pipeline only when config says so (key, model,
 // both prices and a positive monthly cap) and the corpus loads. Any failure
 // leaves the hub on the rules engine.
-func wireRAG(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) {
+func wireRAG(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) aiRuntime {
+	status := aiRuntime{RAGTopK: cfg.RAGTopK}
 	if !cfg.LLMEnabled() {
 		log.Printf("rag: disabled (set LLM_API_KEY, LLM_MODEL, LLM_PRICE_* and LLM_MONTHLY_CAP_USD to enable)")
-		return
+		return status
 	}
 
 	metrics, err := llm.RegisterMetrics(prometheus.DefaultRegisterer)
@@ -30,7 +31,7 @@ func wireRAG(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) {
 	corpus, err := rag.LoadCorpus(cfg.RAGCorpusPaths)
 	if err != nil {
 		log.Printf("rag: disabled (%v); bot runs on rules", err)
-		return
+		return status
 	}
 
 	adapter := llm.NewOpenAI(llm.OpenAIConfig{
@@ -58,5 +59,9 @@ func wireRAG(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) {
 			Timeout:   cfg.LLMTimeout(),
 		},
 	})
+	status.RAGEnabled = true
+	status.RAGChunks = corpus.Len()
+	status.RAGTopK = cfg.RAGTopK
 	log.Printf("rag: enabled chunks=%d topk=%d capUSD=%.2f", corpus.Len(), cfg.RAGTopK, cfg.LLMMonthlyCapUSD)
+	return status
 }

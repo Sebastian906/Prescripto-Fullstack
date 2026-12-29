@@ -82,7 +82,7 @@ func load(requireJWT bool) *Config {
 		LLMMonthlyCapUSD:         getFloat("LLM_MONTHLY_CAP_USD", 0),
 		LLMPriceInPerMTok:        getFloat("LLM_PRICE_IN_PER_MTOK", 0),
 		LLMPriceOutPerMTok:       getFloat("LLM_PRICE_OUT_PER_MTOK", 0),
-		RAGCorpusPaths:           splitList(getEnv("RAG_CORPUS_PATHS", "../docs/USER_MANUAL.md")),
+		RAGCorpusPaths:           splitList(getEnv("RAG_CORPUS_PATHS", "../docs/USER_MANUAL.md,../docs/MANUAL_DE_USUARIO.md")),
 		RAGTopK:                  getInt("RAG_TOP_K", 4),
 		IntentEmbedOn:            getBool("CHAT_INTENT_EMBED_ENABLED", false),
 		IntentEmbedKillSwitch:    getBool("CHAT_INTENT_KILL_SWITCH", false),

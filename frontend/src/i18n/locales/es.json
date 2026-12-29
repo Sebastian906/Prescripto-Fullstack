@@ -228,7 +228,12 @@
         "loginPrompt": "Inicia sesión para chatear con nuestro asistente.",
         "connecting": "Conectando al chat…",
         "reconnectFailed": "Conexión perdida. Revisa tu red e inténtalo de nuevo.",
-        "retry": "Reintentar"
+        "retry": "Reintentar",
+        "ragBadge": "Basado en el manual de usuario",
+        "waitingAgent": "Conectando con un asesor…",
+        "humanAgent": "Atención humana",
+        "waitingAgentBanner": "Un asesor se unirá en breve. Puedes seguir escribiendo aquí.",
+        "disclaimer": "Asistente informativo. No sustituye una consulta médica; evita compartir datos clínicos sensibles."
     },
     "relatedDoctors": {
         "title": "Médicos Relacionados",

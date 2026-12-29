@@ -17,7 +17,7 @@ import (
 // wireIntentEmbed enables the embedding-first intent classifier only when the
 // feature flag, key, cap and price are configured and prototype loading works.
 // Any failure leaves the hub on the keyword-only rules engine.
-func wireIntentEmbed(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) {
+func wireIntentEmbed(cfg *config.Config, repo *repository.Repo, hub *socket.Hub) bool {
 	metrics, err := bot.RegisterIntentEmbedMetrics(prometheus.DefaultRegisterer)
 	if err != nil {
 		log.Printf("metrics: register intent embed: %v", err)
@@ -31,7 +31,7 @@ func wireIntentEmbed(cfg *config.Config, repo *repository.Repo, hub *socket.Hub)
 		} else {
 			log.Printf("intent_embed: disabled (keyword-only; set CHAT_INTENT_EMBED_ENABLED, key, cap and price)")
 		}
-		return
+		return false
 	}
 
 	embedder := bot.NewHTTPEmbedder(bot.HTTPEmbedderConfig{
@@ -56,7 +56,7 @@ func wireIntentEmbed(cfg *config.Config, repo *repository.Repo, hub *socket.Hub)
 		if metrics != nil {
 			metrics.Enabled.Set(0)
 		}
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -72,11 +72,12 @@ func wireIntentEmbed(cfg *config.Config, repo *repository.Repo, hub *socket.Hub)
 		if metrics != nil {
 			metrics.Enabled.Set(0)
 		}
-		return
+		return false
 	}
 	hub.SetEmbedClassifier(classifier)
 	if metrics != nil {
 		metrics.Enabled.Set(1)
 	}
 	log.Printf("intent_embed: enabled model=%s threshold=%.2f capUSD=%.2f", cfg.IntentEmbedModel, classifier.Threshold(), cfg.IntentEmbedMonthlyCapUSD)
+	return true
 }

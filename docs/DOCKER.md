@@ -60,6 +60,11 @@ Notes:
   multi-document transactions. `compose.yml` initializes it via healthcheck.
 - Both backend and chat fail fast at boot if `JWT_SECRET` and
   `JWT_SECRET_CURRENT` differ; rotate both services together.
+- The chat container indexes both manuals through
+  `RAG_CORPUS_PATHS=/app/docs/USER_MANUAL.md,/app/docs/MANUAL_DE_USUARIO.md`.
+  Compose mounts each manual individually as a read-only file; keep those
+  mounts in sync when adding or renaming manuals. Compose's `environment`
+  overrides `RAG_CORPUS_PATHS` from `chat/.env`.
 - The stack starts without seed data. To create a doctor through the admin API:
   1. Set real Cloudinary credentials in `backend/.env`
      (`CLOUDINARY_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_SECRET_KEY`, and

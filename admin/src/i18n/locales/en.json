@@ -188,7 +188,14 @@
         "you": "You",
         "bot": "Bot",
         "user": "User",
-        "admin": "You"
+        "admin": "You",
+        "intentRag": "RAG · manual",
+        "intentFallback": "Fallback",
+        "intentEscalate": "Escalated to human",
+        "intentAdminJoined": "Agent joined",
+        "aiStatus": "AI status",
+        "aiOn": "on",
+        "aiOff": "off"
     },
     "notifications": {
         "title": "Notifications Log",

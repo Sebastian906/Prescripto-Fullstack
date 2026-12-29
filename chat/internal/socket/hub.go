@@ -105,7 +105,31 @@ func convertOptions(opts []bot.Option) []Option {
 }
 
 func convertMetadata(m bot.Metadata) repository.BotMetadata {
-	return repository.BotMetadata{Action: m.Action, Route: m.Route, Intent: m.Intent}
+	out := repository.BotMetadata{
+		Action: m.Action,
+		Route:  m.Route,
+		Intent: m.Intent,
+	}
+	if len(m.Sources) > 0 {
+		out.Sources = make([]repository.SourceRef, len(m.Sources))
+		for i, s := range m.Sources {
+			out.Sources[i] = repository.SourceRef{
+				Doc:     s.Doc,
+				Section: s.Section,
+				Label:   s.Label,
+			}
+		}
+	}
+	if len(m.Links) > 0 {
+		out.Links = make([]repository.LinkRef, len(m.Links))
+		for i, l := range m.Links {
+			out.Links[i] = repository.LinkRef{
+				Route: l.Route,
+				Label: l.Label,
+			}
+		}
+	}
+	return out
 }
 
 type client struct {
@@ -189,7 +213,10 @@ func (c *client) readPump() {
 	for {
 		_, rawMsg, err := c.conn.ReadMessage()
 		if err != nil {
-			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
+			if websocket.IsUnexpectedCloseError(err,
+				websocket.CloseNormalClosure,
+				websocket.CloseGoingAway,
+				websocket.CloseAbnormalClosure) {
 				log.Printf("ws read error [%s]: %v", c.conversationID, err)
 			}
 			break
@@ -509,16 +536,13 @@ func (h *Hub) handleInbound(evt inboundEvent) {
 		_ = h.repo.UpdateBotState(persistCtx, c.conversationID, botResp.NextState)
 	}
 
+	meta := convertMetadata(botResp.Metadata)
 	botMsg := repository.Message{
 		ID:       primitive.NewObjectID(),
 		Sender:   "bot",
 		SenderID: "bot",
 		Content:  botResp.Text,
-		Metadata: &repository.BotMetadata{
-			Action: botResp.Metadata.Action,
-			Route:  botResp.Metadata.Route,
-			Intent: botResp.Metadata.Intent,
-		},
+		Metadata: &meta,
 		CreatedAt: time.Now(),
 	}
 	if err := h.repo.AppendMessage(persistCtx, c.conversationID, botMsg); err != nil {

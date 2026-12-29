@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"errors"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -46,4 +47,20 @@ func (s *MongoStore) Reserve(ctx context.Context, month string, usd, limit float
 func (s *MongoStore) Adjust(ctx context.Context, month string, delta float64) error {
 	_, err := s.coll.UpdateOne(ctx, bson.M{"_id": month}, bson.M{"$inc": bson.M{"spent": delta}})
 	return err
+}
+
+// Spent returns the recorded spend for month ("YYYY-MM"), or 0 when the
+// month has no document yet.
+func (s *MongoStore) Spent(ctx context.Context, month string) (float64, error) {
+	var doc struct {
+		Spent float64 `bson:"spent"`
+	}
+	err := s.coll.FindOne(ctx, bson.M{"_id": month}).Decode(&doc)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return doc.Spent, nil
 }

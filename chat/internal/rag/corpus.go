@@ -209,7 +209,8 @@ func LoadCorpus(paths []string) (*Corpus, error) {
 				return nil, fmt.Errorf("rag: read %s: %w", f, readErr)
 			}
 			for _, ch := range Parse(Slug(f), string(raw)) {
-				if strings.EqualFold(ch.Section, "Table of Contents") {
+				if strings.EqualFold(ch.Section, "Table of Contents") ||
+					strings.EqualFold(ch.Section, "Tabla de Contenidos") {
 					continue // navigation list: repeats every heading and pollutes BM25
 				}
 				if prev, dup := seen[ch.ID()]; dup {

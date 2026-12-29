@@ -50,8 +50,8 @@ func main() {
 		}
 	}
 	hub := socket.NewHub(repo)
-	wireRAG(cfg, repo, hub)
-	wireIntentEmbed(cfg, repo, hub)
+	ai := wireRAG(cfg, repo, hub)
+	ai.IntentEnabled = wireIntentEmbed(cfg, repo, hub)
 	// H-04a wiring: gauge reads effective depth; counter counts drops.
 	if m, err := socket.RegisterInboundMetrics(func() float64 { return float64(hub.PendingLen()) }, prometheus.DefaultRegisterer); err != nil {
 		log.Printf("metrics: register: %v", err)
@@ -136,6 +136,10 @@ func main() {
 
 	e.GET("/api/chat/pending", func(c echo.Context) error {
 		return handlePending(c, repo, jwtValidator)
+	}, pendingByAdmin)
+
+	e.GET("/api/chat/ai-status", func(c echo.Context) error {
+		return handleAIStatus(c, repo, jwtValidator, cfg, ai)
 	}, pendingByAdmin)
 
 	e.GET("/api/chat/history/:conversationId", func(c echo.Context) error {

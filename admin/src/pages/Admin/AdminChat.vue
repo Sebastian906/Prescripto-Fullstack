@@ -12,6 +12,7 @@ const HTTP_URL = RAW_CHAT_URL
 const WS_URL = RAW_CHAT_URL
 
 const pendingConvs = ref([])
+const aiStatus = ref(null)
 const activeConvId = ref(null)
 const messages = ref([])
 const inputText = ref('')
@@ -58,10 +59,82 @@ const formatTime = (iso) => {
     catch { return '' }
 }
 
+const money = (value) => Number(value ?? 0).toFixed(2)
+
 const senderLabel = (sender) => {
     if (sender === 'bot') return t('chat.bot')
     if (sender === 'admin') return t('chat.admin')
     return t('chat.user')
+}
+
+const RAG_FOOTER = /\n\n(?:Source|Fuente):\s*([\s\S]*?)(?:\n\n(?:Go to|Ir a):\s*([\s\S]*))?$/
+
+const stripRagFooter = (content = '') => {
+    const raw = String(content ?? '')
+    const clean = raw.trimEnd()
+    const match = clean.match(RAG_FOOTER)
+    return match ? clean.slice(0, match.index).trim() : raw
+}
+
+const parseRag = (content = '') => {
+    const raw = String(content ?? '')
+    const clean = raw.trimEnd()
+    const match = clean.match(RAG_FOOTER)
+    if (!match) return { body: raw, sources: [], links: [] }
+
+    return {
+        body: stripRagFooter(raw),
+        sources: match[1].split(/;\s*/).filter(Boolean),
+        links: [...(match[2] ?? '').matchAll(/\[([^\]]+)\]\((\/[^)]+)\)/g)]
+            .map(([, label, href]) => ({ label, href })),
+    }
+}
+
+const ragParts = (msg) => {
+    const structuredSources = msg.metadata?.sources ?? []
+    const structuredLinks = msg.metadata?.links ?? []
+
+    if (structuredSources.length > 0 || structuredLinks.length > 0) {
+        return {
+            body: stripRagFooter(msg.content),
+            sources: structuredSources.map((s) => s.label ?? `${s.doc} — ${s.section}`),
+            links: structuredLinks.map((l) => ({ label: l.label, href: l.route })),
+        }
+    }
+
+    if (msg.metadata?.intent === 'rag_answer') {
+        return parseRag(msg.content)
+    }
+
+    return { body: msg.content, sources: [], links: [] }
+}
+
+const intentKey = (msg) => {
+    if (msg.event === 'admin_joined' || msg.metadata?.intent === 'admin_joined') {
+        return 'chat.intentAdminJoined'
+    }
+    if (msg.metadata?.action === 'escalate' || msg.metadata?.intent === 'contact_admin') {
+        return 'chat.intentEscalate'
+    }
+    if (msg.metadata?.intent === 'rag_answer') return 'chat.intentRag'
+    if (msg.metadata?.intent === 'fallback') return 'chat.intentFallback'
+    return null
+}
+
+const lastEscalation = (conv) => {
+    const msgs = conv.messages ?? []
+    for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i]
+        if (m.metadata?.action === 'escalate' || m.metadata?.intent === 'contact_admin') {
+            for (let j = i - 1; j >= 0; j--) {
+                if (msgs[j].sender === 'user' && msgs[j].content?.trim()) {
+                    return msgs[j].content
+                }
+            }
+            return m.content ?? ''
+        }
+    }
+    return ''
 }
 
 const fetchPending = async () => {
@@ -77,6 +150,20 @@ const fetchPending = async () => {
         }
     } catch (e) {
         console.error('[AdminChat] fetchPending', e)
+    }
+}
+
+const fetchAiStatus = async () => {
+    if (!aToken.value) return
+    try {
+        const res = await fetch(`${HTTP_URL}/api/chat/ai-status`, {
+            headers: { atoken: aToken.value },
+        })
+        if (!res.ok) return
+        const data = await res.json()
+        if (data.success) aiStatus.value = data
+    } catch (e) {
+        console.error('[AdminChat] fetchAiStatus', e)
     }
 }
 
@@ -194,6 +281,7 @@ const handleKeyDown = (e) => {
 
 onMounted(() => {
     fetchPending()
+    fetchAiStatus()
     pollInterval.value = setInterval(fetchPending, 15_000)
 })
 
@@ -214,6 +302,32 @@ onUnmounted(() => {
                 </button>
             </div>
 
+            <div v-if="aiStatus" class="px-4 py-2 border-b border-slate-100 bg-slate-50 text-[10px] text-slate-500 space-y-1">
+                <p class="font-semibold text-slate-600">{{ t('chat.aiStatus') }}</p>
+                <div class="flex items-center justify-between gap-2">
+                    <span>RAG</span>
+                    <span :class="aiStatus.rag.enabled ? 'text-green-600' : 'text-slate-400'">
+                        {{ aiStatus.rag.enabled ? `${aiStatus.rag.chunks} chunks` : t('chat.aiOff') }}
+                    </span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span>Embeddings</span>
+                    <span :class="aiStatus.intentEmbed.enabled ? 'text-green-600' : 'text-slate-400'">
+                        {{ aiStatus.intentEmbed.enabled ? t('chat.aiOn') : t('chat.aiOff') }}
+                    </span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span>Triage</span>
+                    <span :class="aiStatus.triage.enabled ? 'text-amber-600' : 'text-slate-400'">
+                        {{ aiStatus.triage.enabled ? t('chat.aiOn') : t('chat.aiOff') }}
+                    </span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span>LLM</span>
+                    <span>{{ money(aiStatus.llm.spentUsd) }} / {{ money(aiStatus.llm.capUsd) }} USD</span>
+                </div>
+            </div>
+
             <div class="flex-1 overflow-y-auto">
                 <div v-if="pendingConvs.length === 0" class="text-center text-slate-400 text-sm py-10 px-4">
                     {{ t('chat.noPendingChats') }}
@@ -225,11 +339,17 @@ onUnmounted(() => {
                         ? 'bg-indigo-50 border-l-4 border-l-indigo-500'
                         : 'hover:bg-slate-50'
                 ]">
-                    <div class="flex items-center gap-2 mb-1">
-                        <img src="../../assets/chat_user_icon.svg" class="w-5 h-5 opacity-60" alt="" />
-                        <p class="text-sm font-medium text-slate-700 truncate">
-                            {{ getUserDisplayName(conv.userID ?? conv.userId) }}
-                        </p>
+                    <div class="flex items-center gap-2 mb-1 min-w-0">
+                        <img src="../../assets/chat_user_icon.svg" class="w-5 h-5 opacity-60 shrink-0" alt="" />
+                        <div class="min-w-0 flex-1">
+                            <p class="text-sm font-medium text-slate-700 truncate">
+                                {{ getUserDisplayName(conv.userID ?? conv.userId) }}
+                            </p>
+                            <p v-if="lastEscalation(conv)" :title="lastEscalation(conv)"
+                                class="text-[11px] text-slate-500 truncate">
+                                {{ lastEscalation(conv) }}
+                            </p>
+                        </div>
                     </div>
                     <div class="flex items-center justify-between">
                         <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
@@ -296,9 +416,15 @@ onUnmounted(() => {
                             'flex flex-col max-w-[75%]',
                             msg.sender === 'admin' ? 'items-end' : 'items-start'
                         ]">
-                            <p class="text-[10px] text-slate-400 mb-0.5 px-1">
-                                {{ senderLabel(msg.sender) }}
-                            </p>
+                            <div class="flex items-center gap-1.5 mb-0.5 px-1">
+                                <p class="text-[10px] text-slate-400">
+                                    {{ senderLabel(msg.sender) }}
+                                </p>
+                                <span v-if="intentKey(msg)"
+                                        class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+                                    {{ t(intentKey(msg)) }}
+                                </span>
+                            </div>
                             <div :class="[
                                 'px-3 py-2 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap',
                                 msg.sender === 'admin'
@@ -307,13 +433,27 @@ onUnmounted(() => {
                                         ? 'bg-white border border-slate-200 text-slate-700 rounded-tl-sm'
                                         : 'bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-tl-sm'
                             ]">
-                                {{ msg.content }}
+                                {{ ragParts(msg).body }}
                             </div>
 
                             <div v-if="msg.options?.length" class="flex flex-wrap gap-1.5 mt-1.5">
                                 <span v-for="opt in msg.options" :key="opt.value"
                                     class="text-[10px] px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-400 border border-indigo-100">
                                     {{ opt.label }}
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="ragParts(msg).sources.length || ragParts(msg).links.length"
+                                class="flex flex-wrap gap-1.5 mt-1.5 px-1"
+                            >
+                                <span v-for="src in ragParts(msg).sources" :key="src" :title="src"
+                                        class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 max-w-55 truncate">
+                                    {{ src }}
+                                </span>
+                                <span v-for="link in ragParts(msg).links" :key="link.href" :title="link.href"
+                                        class="text-[10px] px-2 py-0.5 rounded-full bg-white text-indigo-600 border border-indigo-200">
+                                    {{ link.label }}
                                 </span>
                             </div>
 

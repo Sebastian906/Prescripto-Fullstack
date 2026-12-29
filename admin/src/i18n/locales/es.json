@@ -188,7 +188,14 @@
         "you": "Tú",
         "bot": "Bot",
         "user": "Usuario",
-        "admin": "Tú"
+        "admin": "Tú",
+        "intentRag": "RAG · manual",
+        "intentFallback": "Fallback",
+        "intentEscalate": "Escalado a humano",
+        "intentAdminJoined": "Asesor conectado",
+        "aiStatus": "Estado IA",
+        "aiOn": "activo",
+        "aiOff": "inactivo"
     },
     "notifications": {
         "title": "Registro de Notificaciones",

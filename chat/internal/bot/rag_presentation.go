@@ -66,38 +66,104 @@ var sectionRoutes = map[string][]string{
 	"Support and Chat":                             {"/contact"},
 	"Additional Resources":                         {"/contact"},
 	"Getting More Help":                            {"/contact"},
+	// Manual de usuario (español)
+	"Qué Puedes Hacer":                                      {"/doctors", "/my-appointments"},
+	"Navegación del Sistema":                                {"/"},
+	"Menú Principal":                                        {"/"},
+	"Diseño de la Interfaz":                                 {"/"},
+	"Registro y Autenticación":                              {"/login"},
+	"Creando Tu Cuenta":                                     {"/login"},
+	"Autenticación OAuth":                                   {"/login"},
+	"Restableciendo Tu Contraseña":                          {"/login"},
+	"Actualizando Tu Perfil":                                {"/my-profile"},
+	"Búsqueda y Exploración de Doctores":                    {"/doctors"},
+	"Accediendo al Directorio de Doctores":                  {"/doctors"},
+	"Funcionalidad de Búsqueda":                             {"/doctors"},
+	"Opciones de Filtrado":                                  {"/doctors"},
+	"Descripción General del Perfil del Doctor":             {"/doctors"},
+	"Viendo el Perfil Completo del Doctor":                  {"/doctors"},
+	"Comparando Doctores":                                   {"/doctors"},
+	"Reserva de Citas":                                      {"/doctors"},
+	"Iniciando el Proceso de Reserva":                       {"/doctors"},
+	"Paso 1: Seleccionar Fecha de Cita":                     {"/doctors"},
+	"Paso 2: Seleccionar Hora de Cita":                      {"/doctors"},
+	"Paso 3: Ingresa Tu Información":                        {"/doctors"},
+	"Paso 4: Resumen de Cita":                               {"/doctors"},
+	"Paso 5: Pago y Confirmación":                           {"/my-appointments"},
+	"Confirmación de Reserva":                               {"/my-appointments"},
+	"Gestión de Citas":                                      {"/my-appointments"},
+	"Accediendo Tus Citas":                                  {"/my-appointments"},
+	"Estado de Cita":                                        {"/my-appointments"},
+	"Detalles de Cita":                                      {"/my-appointments"},
+	"Reprogramando una Cita":                                {"/my-appointments"},
+	"Cancelando una Cita":                                   {"/my-appointments"},
+	"Recordatorios de Cita":                                 {"/my-appointments"},
+	"Caso de Uso 1: Reservando Tu Primera Cita":             {"/doctors", "/my-appointments"},
+	"Caso de Uso 2: Reprogramando una Cita":                 {"/my-appointments"},
+	"Caso de Uso 3: Encontrando un Especialista Asequible":  {"/doctors"},
+	"Caso de Uso 5: Visualizando Historial de Citas":        {"/my-appointments"},
+	"Cuenta y Autenticación":                                {"/login"},
+	"Doctores y Citas":                                      {"/doctors", "/my-appointments"},
+	"Pagos y Honorarios":                                    {"/my-appointments"},
+	"Soporte por Chat":                                      {"/contact"},
+	"Soporte y Chat":                                        {"/contact"},
+	"Recursos Adicionales":                                  {"/contact"},
+	"Obtener Más Ayuda":                                     {"/contact"},
 }
 
-// presentRAGAnswer keeps validation on the raw [doc §n] text and turns the final
-// answer into readable sources plus links to the matching patient pages.
+// presentRAGAnswer keeps the old string-only contract for existing callers.
 func presentRAGAnswer(raw string, idx *rag.Index, lang string) string {
+	text, _, _ := presentRAGAnswerMeta(raw, idx, lang)
+	return text
+}
+
+// presentRAGAnswerMeta returns the rendered text plus structured sources/links
+// so clients do not need to parse the text footer.
+func presentRAGAnswerMeta(raw string, idx *rag.Index, lang string) (string, []SourceRef, []LinkRef) {
 	es := strings.HasPrefix(lang, "es")
 	text := rag.StripCitations(raw)
 	cited := rag.CitedChunks(raw, idx)
 	if len(cited) == 0 {
-		return text
+		return text, nil, nil
 	}
 
-	var sources, routes []string
+	var sourceTexts []string
+	var sources []SourceRef
+	var links []LinkRef
 	seenSource := make(map[string]bool, len(cited))
 	seenRoute := make(map[string]bool, 2)
+
 	for _, ch := range cited {
-		src := fmt.Sprintf(`%s — "%s"`, sourceDoc(ch.Doc, es), ch.Section)
+		label := fmt.Sprintf(`%s — "%s"`, sourceDoc(ch.Doc, es), ch.Section)
 		if es {
-			src = fmt.Sprintf("%s — «%s»", sourceDoc(ch.Doc, es), ch.Section)
+			label = fmt.Sprintf("%s — «%s»", sourceDoc(ch.Doc, es), ch.Section)
 		}
-		if !seenSource[src] {
-			seenSource[src] = true
-			sources = append(sources, src)
+		if !seenSource[label] {
+			seenSource[label] = true
+			sourceTexts = append(sourceTexts, label)
+			sources = append(sources, SourceRef{
+				Doc:     ch.Doc,
+				Section: ch.Section,
+				Label:   label,
+			})
 		}
 		for _, route := range sectionRoutes[ch.Section] {
 			if seenRoute[route] {
 				continue
 			}
-			if _, ok := pages[route]; ok {
-				seenRoute[route] = true
-				routes = append(routes, route)
+			p, ok := pages[route]
+			if !ok {
+				continue
 			}
+			seenRoute[route] = true
+			linkLabel := p.labelEN
+			if es {
+				linkLabel = p.labelES
+			}
+			links = append(links, LinkRef{
+				Route: p.route,
+				Label: linkLabel,
+			})
 		}
 	}
 
@@ -108,34 +174,37 @@ func presentRAGAnswer(raw string, idx *rag.Index, lang string) string {
 	} else {
 		b.WriteString("\n\nSource: ")
 	}
-	b.WriteString(strings.Join(sources, "; "))
+	b.WriteString(strings.Join(sourceTexts, "; "))
 
-	if len(routes) > 0 {
-		links := make([]string, 0, len(routes))
-		for _, route := range routes {
-			p := pages[route]
-			label := p.labelEN
-			if es {
-				label = p.labelES
-			}
-			links = append(links, fmt.Sprintf("[%s](%s)", label, p.route))
+	if len(links) > 0 {
+		linkTexts := make([]string, 0, len(links))
+		for _, l := range links {
+			linkTexts = append(linkTexts, fmt.Sprintf("[%s](%s)", l.Label, l.Route))
 		}
 		if es {
 			b.WriteString("\n\nIr a: ")
 		} else {
 			b.WriteString("\n\nGo to: ")
 		}
-		b.WriteString(strings.Join(links, " · "))
+		b.WriteString(strings.Join(linkTexts, " · "))
 	}
-	return b.String()
+
+	return b.String(), sources, links
 }
 
 func sourceDoc(doc string, es bool) string {
-	if doc == "user_manual" {
+	switch doc {
+	case "user_manual":
 		if es {
 			return "Manual de usuario"
 		}
 		return "User Manual"
+	case "manual_de_usuario":
+		if es {
+			return "Manual de usuario"
+		}
+		return "Spanish User Manual"
+	default:
+		return doc
 	}
-	return doc
 }
