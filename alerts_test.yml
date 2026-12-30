@@ -1,0 +1,43 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'chat_hub_inbound_len{job="chat",instance="chat:4000"}'
+        values: '150 150 210 210 210 210 210 210'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ChatInboundBackpressure
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ChatInboundBackpressure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: chat
+              instance: chat:4000
+            exp_annotations:
+              summary: "Chat inbound backlog above 200 or dropping under backpressure"
+              description: "chat_hub_inbound_len > 200 or ongoing backpressure drops for 1m; drops start at BackpressureThreshold=200."
+  # Depth plateaued at BackpressureThreshold while drops continue: must still fire.
+  - interval: 15s
+    input_series:
+      - series: 'chat_hub_inbound_len{job="chat",instance="chat:4000"}'
+        values: '200 200 200 200 200 200 200 200'
+      - series: 'chat_hub_inbound_dropped_total{job="chat",instance="chat:4000",reason="backpressure"}'
+        values: '100 110 120 130 140 150 160 170'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ChatInboundBackpressure
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ChatInboundBackpressure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: chat
+              instance: chat:4000
+            exp_annotations:
+              summary: "Chat inbound backlog above 200 or dropping under backpressure"
+              description: "chat_hub_inbound_len > 200 or ongoing backpressure drops for 1m; drops start at BackpressureThreshold=200."

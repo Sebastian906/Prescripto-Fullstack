@@ -37,6 +37,7 @@
     "@nestjs/platform-express": "^11.1.14",
     "@nestjs/swagger": "^11.2.6",
     "@nestjs/throttler": "^6.5.0",
+    "@prometheus-io/client": "^0.16.1",
     "@superfaceai/passport-twitter-oauth2": "^1.2.4",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",

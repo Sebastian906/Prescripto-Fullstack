@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { MetricsService } from '../metrics/metrics.service';
 
 export function resolveMongoUri(raw: string): string {
   const [base, ...queryParts] = raw.split('?');
@@ -21,14 +22,17 @@ export function resolveMongoUri(raw: string): string {
   imports: [
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
-      useFactory: (configService: ConfigService) => ({
+      useFactory: (configService: ConfigService, metrics: MetricsService) => ({
         uri: resolveMongoUri(configService.get<string>('MONGODB_URI') ?? ''),
         onConnectionCreate: (connection) => {
           connection.on('connected', () => console.log('Database Connected'));
+          connection.on('error', () =>
+            metrics.mongoErrors.inc({ source: 'connection' }),
+          );
           return connection;
         },
       }),
-      inject: [ConfigService],
+      inject: [ConfigService, MetricsService],
     }),
   ],
   exports: [MongooseModule],
