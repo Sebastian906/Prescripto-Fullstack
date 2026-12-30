@@ -1039,6 +1039,69 @@ accept that degradation explicitly or land the shared store first.
 (`docs/NOTIFICATIONS.md`, "pre-worker") and realtime push. H-01b adds no
 `k8s/*` YAML. CI has no deploy job today.
 
+### CD pipeline activation bar (icebox — H-04b)
+
+Status: **icebox, no pipeline**. `.github/workflows/cd.yml` does not exist
+and must not be created until this trigger fires. No deploy workflow,
+registry push, or release automation is authored before then. Manual
+versioned deploys per package stay the only release path.
+
+**Depends on:** H-01a (single-replica service stable, no open
+correctness/incident debt), H-04a (metrics and dashboard exist to prove the
+need — satisfied) and H-01b trigger (2+ healthy replicas + LB + health-gated
+deploys actually available). CI has today only `ci.yml` and `ml.yml`; no
+deploy job.
+
+**Trigger (all conditions, after the dependencies):**
+
+- **Two or more healthy replicas behind a load balancer** — the H-01b
+  trigger has fired and the H-01b manifests are in use (Kubernetes or
+  equivalent). One replica = no rolling deploy to automate.
+- **Health-gated deploys available** — `GET /health` (chat) and
+  `GET /api/health` (backend) already return `{"status":"ok"}` and are
+  wired as readiness/liveness probes by the runtime.
+- **Shared state landed or degradation accepted in writing** — cache and
+  throttler are in-memory per process (`backend/src/shared/cache/cache.service.ts`)
+  and rolling restarts break per-process state; Redis (Phase 4) or an
+  explicit accepted degradation must exist first.
+- **Release overhead** — the same package is deployed manually more than
+  once a week, or a rollback happens without an immutable tag to return to.
+
+**Prerequisite before the first CD job:** an immutable version tag per
+package (this checklist), registry credentials and runtime env sourced from
+GitHub Secrets or the platform — never committed `.env`, never a plain
+`JWT_SECRET` (keep the `CURRENT/PREVIOUS/DEADLINE` rotation). CD promotes
+only commits that already passed `ci.yml` (lint + tests + build).
+
+**Manual release checklist (meanwhile — `tag → build → smoke`):**
+
+1. **Tag** — no tag convention exists in the repo yet; use `vX.Y.Z`
+   (semver, annotated tag, note in the message which packages changed):
+   `git tag -a vX.Y.Z -m "vX.Y.Z: <packages>" && git push origin vX.Y.Z`.
+2. **Build (per changed package, per `CHECKS.md`)**:
+   - backend: `cd backend && pnpm install && pnpm lint && pnpm test && pnpm build`
+     then `pnpm start:prod` (`pnpm build` is mandatory: migration reads
+     `dist/migration/sql/001_create_schema.sql`).
+   - frontend: `cd frontend && pnpm install && pnpm lint && pnpm build`,
+     serve `dist/`.
+   - admin: `cd admin && pnpm install && pnpm build`, serve `dist/` (no
+     lint/test scripts).
+   - chat: `cd chat && go mod download && go vet ./... && go test ./internal/... ./cmd/... && go build -o bin/chat-service ./cmd/server`.
+   - ml (offline, only if touched): `python -m unittest discover -s tests -v`;
+     nothing to deploy.
+3. **Smoke**:
+   - `curl -fsS http://<host>:3000/api/health` and
+     `http://<host>:4000/health` → `{"status":"ok"}`.
+   - Swagger renders at `http://<host>:3000/api/docs`.
+   - `k6 run --env BASE_URL=http://<host>:3000 --env TOKEN=<patient jwt> --env DOC_ID=<docId> scripts/k6/booking-smoke.js`
+     (threshold p95 < 800 ms, no 5xx).
+   - Patient login (`token`) and admin login (`atoken`) return 200; one WS
+     handshake to `ws://<host>:4000/ws/chat` with the patient `token`
+     header opens.
+   - `POST /api/appointments/stripe-webhook` keeps `rawBody: true`
+     (signature test passes).
+4. **Rollback** — redeploy the previous `vX.Y.Z` tag; manual, no CD.
+
 ### Vertical Scaling
 
 - Increase server resources (CPU, RAM)

@@ -1039,6 +1039,70 @@ esa degradación explícitamente o se implementa antes el store compartido.
 (`docs/NOTIFICATIONS-ES.md`, "pre-worker") y push en tiempo real. H-01b
 no añade YAML en `k8s/*`. CI no tiene job de deploy hoy.
 
+### Barra de activación de CD (icebox — H-04b)
+
+Estado: **icebox, sin pipeline**. `.github/workflows/cd.yml` no existe y
+no debe crearse hasta que se dispare este gatillo. No se escribe workflow de
+deploy, push a registry ni automatización de release antes de eso. Los
+deploys manuales versionados por paquete siguen siendo la única vía.
+
+**Depende de:** H-01a (servicio de réplica única estable, sin deuda abierta
+de correctitud/incidentes), H-04a (las métricas y el dashboard existen para
+probar la necesidad — satisfecho) y el gatillo de H-01b (2+ réplicas
+healthy + LB + deploys con health-gate disponibles de verdad). CI tiene hoy
+solo `ci.yml` y `ml.yml`; ningún job de deploy.
+
+**Gatillo (todas las condiciones, tras las dependencias):**
+
+- **Dos o más réplicas healthy detrás de un balanceador** — el gatillo de
+  H-01b ya se disparó y sus manifiestos están en uso (Kubernetes o
+  equivalente). Una réplica = no hay rolling deploy que automatizar.
+- **Deploys con health-gate disponibles** — `GET /health` (chat) y
+  `GET /api/health` (backend) ya responden `{"status":"ok"}` y están
+  cableados como probes de readiness/liveness por el runtime.
+- **Estado compartido listo o degradación aceptada por escrito** — la caché
+  y el throttler son en memoria por proceso
+  (`backend/src/shared/cache/cache.service.ts`) y los rolling restarts rompen
+  el estado por proceso; Redis (Fase 4) o una degradación aceptada
+  explícitamente deben existir antes.
+- **Coste de release** — el mismo paquete se despliega manualmente más de
+  una vez por semana, o un rollback ocurre sin un tag inmutable al que volver.
+
+**Prerrequisito antes del primer job de CD:** un tag versionado inmutable
+por paquete (este checklist), credenciales de registry y env de runtime
+desde GitHub Secrets o la plataforma — nunca un `.env` commiteado, nunca
+un `JWT_SECRET` plano (mantener la rotación `CURRENT/PREVIOUS/DEADLINE`).
+CD promueve solo commits que ya pasaron `ci.yml` (lint + tests + build).
+
+**Checklist manual de release (mientras tanto — `tag → build → smoke`):**
+
+1. **Tag** — el repo aún no tiene convención de tags; usar `vX.Y.Z`
+   (semver, tag anotado, indicando en el mensaje qué paquetes cambiaron):
+   `git tag -a vX.Y.Z -m "vX.Y.Z: <paquetes>" && git push origin vX.Y.Z`.
+2. **Build (por paquete cambiado, según `CHECKS.md`)**:
+   - backend: `cd backend && pnpm install && pnpm lint && pnpm test && pnpm build`
+     y luego `pnpm start:prod` (`pnpm build` es obligatorio: la migración lee
+     `dist/migration/sql/001_create_schema.sql`).
+   - frontend: `cd frontend && pnpm install && pnpm lint && pnpm build`,
+     servir `dist/`.
+   - admin: `cd admin && pnpm install && pnpm build`, servir `dist/` (sin
+     scripts de lint/test).
+   - chat: `cd chat && go mod download && go vet ./... && go test ./internal/... ./cmd/... && go build -o bin/chat-service ./cmd/server`.
+   - ml (offline, solo si se tocó): `python -m unittest discover -s tests -v`;
+     nada que desplegar.
+3. **Smoke**:
+   - `curl -fsS http://<host>:3000/api/health` y
+     `http://<host>:4000/health` → `{"status":"ok"}`.
+   - Swagger renderiza en `http://<host>:3000/api/docs`.
+   - `k6 run --env BASE_URL=http://<host>:3000 --env TOKEN=<patient jwt> --env DOC_ID=<docId> scripts/k6/booking-smoke.js`
+     (umbral p95 < 800 ms, sin 5xx).
+   - Login paciente (`token`) y login admin (`atoken`) devuelven 200; un
+     handshake WS a `ws://<host>:4000/ws/chat` con el header `token` del
+     paciente abre.
+   - `POST /api/appointments/stripe-webhook` conserva `rawBody: true`
+     (el test de firma pasa).
+4. **Rollback** — redeploy del tag `vX.Y.Z` anterior; manual, sin CD.
+
 ### Escalado Vertical
 
 - Aumentar recursos de servidor (CPU, RAM)
