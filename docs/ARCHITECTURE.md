@@ -984,23 +984,32 @@ chart or Kustomize overlay is authored before then.
 
 **Depends on:** H-01a (single-replica service is stable, no open
 correctness/incident debt) and H-04a (metrics exist and can prove the need).
-The trigger cannot fire until both are satisfied.
+H-04a is satisfied: Prometheus (`127.0.0.1:9090`) and Grafana
+(`127.0.0.1:3001`) run under the `observability` compose profile, scraping
+backend `:3000/metrics` and chat `:4000/metrics` every 15s. The trigger
+still cannot fire until H-01a is stable.
 
 **Trigger (any one, only after both dependencies are met):**
 
 - **Second backend replica** — p95 HTTP latency above `200 ms` (the
   monitoring target in this doc) for 7 consecutive days under normal load,
-  with vertical scaling, indexing and caching already tried. Proposal to
-  recalibrate against the H-04a baseline. The backend exposes
-  `GET /metrics` (prom-client: `http_requests_total`,
-  `http_request_duration_seconds`, `suggest_latency_seconds`,
-  `mongo_errors_total`); chat exposes `GET /metrics` on `:4000`
-  (`chat_hub_inbound_len`, `chat_hub_inbound_dropped_total`).
+  with vertical scaling, indexing and caching already tried. Measure with
+  `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="backend"}[5m])))`
+  from backend `GET /metrics` (`@prometheus-io/client`:
+  `http_requests_total`, `http_request_duration_seconds`,
+  `suggest_latency_seconds`, `mongo_errors_total`). Treat the threshold as
+  a proposal and recalibrate it against the H-04a dashboard: its p95 panel
+  covers `suggest_latency_seconds` only, so for all-request backend p95 use
+  the filtered query above.
 - **Independent chat scaling** — per ADR-01: sustained p95 WS latency
   breach with the backend idle, or `chat_hub_inbound_len` sustained above
-  `150` for 2 minutes (warn band; drops start at
-  `BackpressureThreshold = 200` in `chat/internal/socket/metrics.go`), or
-  any backpressure drop, observed on `GET :4000/metrics`.
+  `150` for 2 minutes (warn band; the existing `ChatInboundBackpressure`
+  rule in `alerts.yml` fires above `200` for 1m — drops start at
+  `BackpressureThreshold = 200` in `chat/internal/socket/metrics.go`).
+- **Backpressure drops** — any increase of
+  `chat_hub_inbound_dropped_total{reason="backpressure"}`, even if
+  `chat_hub_inbound_len` plateaus at `200`; the `ChatInboundBackpressure`
+  rule also fires on the drop rate.
 - **Team split or multi-tenant isolation** — a documented need to
   deploy/own services independently.
 
