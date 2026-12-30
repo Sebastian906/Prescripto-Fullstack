@@ -994,17 +994,22 @@ still cannot fire until H-01a is stable.
 - **Second backend replica** — p95 HTTP latency above `200 ms` (the
   monitoring target in this doc) for 7 consecutive days under normal load,
   with vertical scaling, indexing and caching already tried. Measure with
-  `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))`
+  `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="backend"}[5m])))`
   from backend `GET /metrics` (`@prometheus-io/client`:
   `http_requests_total`, `http_request_duration_seconds`,
   `suggest_latency_seconds`, `mongo_errors_total`). Treat the threshold as
-  a proposal and recalibrate it against the H-04a dashboard.
+  a proposal and recalibrate it against the H-04a dashboard: its p95 panel
+  covers `suggest_latency_seconds` only, so for all-request backend p95 use
+  the filtered query above.
 - **Independent chat scaling** — per ADR-01: sustained p95 WS latency
   breach with the backend idle, or `chat_hub_inbound_len` sustained above
   `150` for 2 minutes (warn band; the existing `ChatInboundBackpressure`
-  rule in `alerts.yml` fires above `200` for 1m or on ongoing
-  `chat_hub_inbound_dropped_total` drops — drops start at
+  rule in `alerts.yml` fires above `200` for 1m — drops start at
   `BackpressureThreshold = 200` in `chat/internal/socket/metrics.go`).
+- **Backpressure drops** — any increase of
+  `chat_hub_inbound_dropped_total{reason="backpressure"}`, even if
+  `chat_hub_inbound_len` plateaus at `200`; the `ChatInboundBackpressure`
+  rule also fires on the drop rate.
 - **Team split or multi-tenant isolation** — a documented need to
   deploy/own services independently.
 

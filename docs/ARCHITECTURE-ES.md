@@ -992,18 +992,23 @@ El gatillo sigue sin poder dispararse hasta que H-01a esté estable.
   `200 ms` (objetivo de monitoreo de este doc) durante 7 días consecutivos
   con carga normal, tras intentar escalado vertical, índices y caché. Medir
   con
-  `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))`
+  `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="backend"}[5m])))`
   desde `GET /metrics` del backend (`@prometheus-io/client`:
   `http_requests_total`, `http_request_duration_seconds`,
   `suggest_latency_seconds`, `mongo_errors_total`). Tratar el umbral como
-  propuesta y recalibrarlo contra el dashboard de H-04a.
+  propuesta y recalibrarlo contra el dashboard de H-04a: su panel de p95
+  solo cubre `suggest_latency_seconds`, así que para el p95 de todas las
+  requests del backend usa la query filtrada de arriba.
 - **Escalado independiente del chat** — según ADR-01: brecha sostenida de
   p95 de latencia WS con el backend ocioso, o `chat_hub_inbound_len`
   sostenido sobre `150` durante 2 minutos (banda warn; la regla existente
-  `ChatInboundBackpressure` en `alerts.yml` dispara sobre `200` durante 1m
-  o ante drops continuos de `chat_hub_inbound_dropped_total` — los drops
-  empiezan en `BackpressureThreshold = 200` en
+  `ChatInboundBackpressure` en `alerts.yml` dispara sobre `200` durante 1m —
+  los drops empiezan en `BackpressureThreshold = 200` en
   `chat/internal/socket/metrics.go`).
+- **Drops por backpressure** — cualquier incremento de
+  `chat_hub_inbound_dropped_total{reason="backpressure"}`, incluso si
+  `chat_hub_inbound_len` se estanca en `200`; la regla
+  `ChatInboundBackpressure` también dispara por tasa de drops.
 - **Split de equipo o aislamiento multi-tenant** — necesidad documentada de
   desplegar/poseer servicios de forma independiente.
 
