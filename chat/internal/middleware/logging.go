@@ -3,10 +3,15 @@ package middleware
 import (
 	"encoding/json"
 	"log"
+	"os"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 )
+
+// accessLogger has no date/time prefix so every line is a complete JSON
+// document (std log adds LstdFlags by default).
+var accessLogger = log.New(os.Stdout, "", 0)
 
 // redactedLogLine is the only shape emitted for HTTP requests:
 // method, status, latency and requestId. Never URI, body, tokens or headers.
@@ -37,7 +42,7 @@ func AccessLogConfig() middleware.RequestLoggerConfig {
 			}
 			// std log, not c.Logger(): echo.New() sets the echo logger level to
 			// ERROR, which silently drops Infof lines.
-			log.Printf("%s", line)
+			accessLogger.Print(string(line))
 			return nil
 		},
 	}

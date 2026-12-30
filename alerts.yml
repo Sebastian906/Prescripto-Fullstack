@@ -4,11 +4,12 @@ groups:
       - alert: ChatInboundBackpressure
         # Effective inbound depth (len(inbound) + sum(len(worker queues))) as
         # exposed by chat_hub_inbound_len. 200 == BackpressureThreshold in
-        # chat/internal/socket/metrics.go, where drops start.
-        expr: chat_hub_inbound_len > 200
+        # chat/internal/socket/metrics.go, where drops start. Depth can plateau
+        # at 200 while messages keep dropping, so also alert on the drop rate.
+        expr: 'chat_hub_inbound_len > 200 or max without (reason) (rate(chat_hub_inbound_dropped_total{reason="backpressure"}[1m])) > 0'
         for: 1m
         labels:
           severity: warning
         annotations:
-          summary: "Chat inbound backlog above 200"
-          description: "chat_hub_inbound_len > 200 for 1m; drops start at BackpressureThreshold=200."
+          summary: "Chat inbound backlog above 200 or dropping under backpressure"
+          description: "chat_hub_inbound_len > 200 or ongoing backpressure drops for 1m; drops start at BackpressureThreshold=200."

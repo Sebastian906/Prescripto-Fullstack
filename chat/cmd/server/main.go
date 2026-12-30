@@ -78,6 +78,14 @@ func main() {
 	e.Use(middleware.RequestID())
 	e.Use(middleware.RequestLoggerWithConfig(chatMiddleware.AccessLogConfig()))
 
+	// Observability: http_requests_total + http_request_duration_seconds.
+	// Registered before Recover so recovered panics are observed as 500.
+	if hm, err := chatMiddleware.RegisterHTTPMetrics(prometheus.DefaultRegisterer); err != nil {
+		log.Printf("metrics: http register: %v", err)
+	} else {
+		e.Use(hm.Middleware())
+	}
+
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: cfg.AllowedOrigins,
@@ -86,13 +94,6 @@ func main() {
 		// no chat handler reads `dtoken` (doctors never chat).
 		AllowHeaders: []string{echo.HeaderAuthorization, echo.HeaderContentType, "token", "atoken", "dtoken"},
 	}))
-
-	// Observability: http_requests_total + http_request_duration_seconds.
-	if hm, err := chatMiddleware.RegisterHTTPMetrics(prometheus.DefaultRegisterer); err != nil {
-		log.Printf("metrics: http register: %v", err)
-	} else {
-		e.Use(hm.Middleware())
-	}
 
 	// Rate limiting: WS handshake 10/min/IP, /pending 60/min/admin
 	wsRateLimit := chatMiddleware.RateLimitMiddleware(10.0/60.0, 2) // 10 req/min = 0.167/sec, burst 2

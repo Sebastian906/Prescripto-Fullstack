@@ -1,13 +1,12 @@
-package middleware_test
+package middleware
 
 import (
-	"log"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/Sebastian906/Prescripto-Fullstack/chat/internal/middleware"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
 	"github.com/prometheus/client_golang/prometheus"
@@ -24,7 +23,7 @@ func scrape(t *testing.T, reg *prometheus.Registry) string {
 
 func TestHTTPMetrics_RecordsByRouteTemplate(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	m, err := middleware.RegisterHTTPMetrics(reg)
+	m, err := RegisterHTTPMetrics(reg)
 	if err != nil {
 		t.Fatalf("register metrics: %v", err)
 	}
@@ -61,7 +60,7 @@ func TestHTTPMetrics_RecordsByRouteTemplate(t *testing.T) {
 
 func TestHTTPMetrics_SkipsMetricsRoute(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	m, err := middleware.RegisterHTTPMetrics(reg)
+	m, err := RegisterHTTPMetrics(reg)
 	if err != nil {
 		t.Fatalf("register metrics: %v", err)
 	}
@@ -78,14 +77,38 @@ func TestHTTPMetrics_SkipsMetricsRoute(t *testing.T) {
 	}
 }
 
+func TestHTTPMetrics_NormalizesUnknownMethod(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m, err := RegisterHTTPMetrics(reg)
+	if err != nil {
+		t.Fatalf("register metrics: %v", err)
+	}
+	e := echo.New()
+	e.Use(m.Middleware())
+	e.Add("PURGE", "/cache", func(c echo.Context) error {
+		return c.String(http.StatusOK, "ok")
+	})
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest("PURGE", "/cache", nil))
+
+	body := scrape(t, reg)
+	want := `http_requests_total{method="OTHER",route="/cache",status="200"} 1`
+	if !strings.Contains(body, want) {
+		t.Fatalf("missing %q in:\n%s", want, body)
+	}
+	if strings.Contains(body, `method="PURGE"`) {
+		t.Fatalf("unknown method leaked into label:\n%s", body)
+	}
+}
+
 func TestAccessLog_RedactedJSON(t *testing.T) {
 	var out strings.Builder
-	prev := log.Writer()
-	log.SetOutput(&out)
-	t.Cleanup(func() { log.SetOutput(prev) })
+	prev := accessLogger.Writer()
+	accessLogger.SetOutput(&out)
+	t.Cleanup(func() { accessLogger.SetOutput(prev) })
 	e := echo.New()
 	e.Use(echomw.RequestID())
-	e.Use(echomw.RequestLoggerWithConfig(middleware.AccessLogConfig()))
+	e.Use(echomw.RequestLoggerWithConfig(AccessLogConfig()))
 	e.POST("/api/chat/history/:conversationId", func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -101,16 +124,22 @@ func TestAccessLog_RedactedJSON(t *testing.T) {
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
 
-	line := out.String()
-	for _, want := range []string{
-		`"method":"POST"`,
-		`"status":200`,
-		`"latencyMs":`,
-		`"requestId":"`,
-	} {
-		if !strings.Contains(line, want) {
-			t.Fatalf("log missing %q: %q", want, line)
-		}
+	line := strings.TrimSpace(out.String())
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+		t.Fatalf("access log line is not valid JSON: %q: %v", line, err)
+	}
+	if len(parsed) != 4 {
+		t.Fatalf("unexpected fields in access log: %v", parsed)
+	}
+	if parsed["method"] != "POST" || parsed["status"] != float64(200) {
+		t.Fatalf("unexpected method/status: %v", parsed)
+	}
+	if _, ok := parsed["latencyMs"].(float64); !ok {
+		t.Fatalf("latencyMs is not numeric: %v", parsed["latencyMs"])
+	}
+	if id, ok := parsed["requestId"].(string); !ok || id == "" {
+		t.Fatalf("requestId missing: %v", parsed["requestId"])
 	}
 	for _, leak := range []string{
 		"query-secret",

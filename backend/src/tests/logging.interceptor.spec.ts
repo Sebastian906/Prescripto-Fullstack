@@ -85,6 +85,34 @@ describe('LoggingInterceptor (observability + redaction)', () => {
     );
   });
 
+  it('aggregates two concrete paths on the same parameterized route template', async () => {
+    const template = '/api/doctors/:docId';
+    const first: FakeReq = {
+      method: 'GET',
+      path: '/api/doctors/507f1f77bcf86cd799439011',
+      requestId: 'rid-a',
+      route: { path: template },
+    };
+    const second: FakeReq = {
+      method: 'GET',
+      path: '/api/doctors/507f1f77bcf86cd799439012',
+      requestId: 'rid-b',
+      route: { path: template },
+    };
+    await lastValueFrom(
+      interceptor.intercept(ctxFor(first, 200), handlerOf({ ok: true })),
+    );
+    await lastValueFrom(
+      interceptor.intercept(ctxFor(second, 200), handlerOf({ ok: true })),
+    );
+    const text = await metrics.render();
+    expect(text).toContain(
+      'http_requests_total{method="GET",route="/api/doctors/:docId",status="200"} 2',
+    );
+    expect(text).not.toContain('507f1f77bcf86cd799439011');
+    expect(text).not.toContain('507f1f77bcf86cd799439012');
+  });
+
   it('records suggest_latency_seconds only for POST /api/scheduling/suggest-slot', async () => {
     const suggestReq: FakeReq = {
       method: 'POST',

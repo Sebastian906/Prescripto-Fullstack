@@ -989,9 +989,10 @@ necesidad). El gatillo no puede dispararse hasta cumplir ambos.
   `200 ms` (objetivo de monitoreo de este doc) durante 7 días consecutivos
   con carga normal, tras intentar escalado vertical, índices y caché.
   Propuesta a recalibrar contra la línea base de H-04a cuando exista. El
-  backend NO expone `/metrics` de Prometheus hoy; el p95 sale de la línea
-  JSON de `LoggingInterceptor` (`ms`, `requestId`) o de instrumentación
-  añadida en H-04a.
+  backend expone `GET /metrics` de Prometheus con métricas de duración HTTP
+  (`http_request_duration_seconds`); las series disponibles las definen
+  `MetricsController` y `MetricsService` (`http_requests_total`,
+  `suggest_latency_seconds`, `mongo_errors_total`).
 - **Escalado independiente del chat** — según ADR-01: brecha sostenida de
   p95 de latencia WS con el backend ocioso, o `chat_hub_inbound_len`
   sostenido sobre `150` durante 2 minutos (banda warn; los drops empiezan

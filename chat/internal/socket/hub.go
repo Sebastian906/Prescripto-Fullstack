@@ -637,6 +637,10 @@ func (h *Hub) HandleUserWS(c echo.Context, v *auth.Validator) error {
 	if err != nil {
 		return err
 	}
+	// Upgrader writes the 101 handshake straight to the connection; mirror it on
+	// Echo's response so logs/metrics report 101 without writing another header.
+	c.Response().Status = http.StatusSwitchingProtocols
+	c.Response().Committed = true
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -755,6 +759,8 @@ func (h *Hub) HandleAdminWS(c echo.Context, v *auth.Validator) error {
 	if err != nil {
 		return err
 	}
+	c.Response().Status = http.StatusSwitchingProtocols
+	c.Response().Committed = true
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

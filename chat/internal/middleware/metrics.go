@@ -2,12 +2,34 @@ package middleware
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/labstack/echo/v4"
 	"github.com/prometheus/client_golang/prometheus"
 )
+
+var standardMethods = map[string]bool{
+	http.MethodConnect: true,
+	http.MethodDelete:  true,
+	http.MethodGet:     true,
+	http.MethodHead:    true,
+	http.MethodOptions: true,
+	http.MethodPatch:   true,
+	http.MethodPost:    true,
+	http.MethodPut:     true,
+	http.MethodTrace:   true,
+}
+
+// normalizeMethod keeps the method label bounded: arbitrary client methods
+// would otherwise create unbounded label cardinality.
+func normalizeMethod(method string) string {
+	if standardMethods[method] {
+		return method
+	}
+	return "OTHER"
+}
 
 // HTTPMetrics exposes the same metric names as the backend so the Grafana
 // dashboard aggregates both services by job.
@@ -70,7 +92,7 @@ func (m *HTTPMetrics) Middleware() echo.MiddlewareFunc {
 				route = "unmatched"
 			}
 			labels := prometheus.Labels{
-				"method": c.Request().Method,
+				"method": normalizeMethod(c.Request().Method),
 				"route":  route,
 				"status": strconv.Itoa(c.Response().Status),
 			}
