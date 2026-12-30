@@ -37,6 +37,17 @@ Prerequisites: Docker Desktop / Docker Engine with Compose v2.
    curl http://localhost:5174/healthz
    ```
 
+6. Optional observability stack (Prometheus + Grafana, profile `observability`):
+   ```bash
+   docker compose --profile observability up -d
+   curl http://localhost:3000/metrics
+   curl http://localhost:4000/metrics
+   ```
+   Prometheus: http://localhost:9090 (targets `backend:3000`, `chat:4000`).
+   Grafana: http://localhost:3001 (dashboard `Prescripto — Observability`
+   provisioned from `grafana/dashboard.json`; credentials from
+   `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` in root `.env`).
+
 | Service  | URL                     |
 |----------|-------------------------|
 | Backend  | http://localhost:3000   |

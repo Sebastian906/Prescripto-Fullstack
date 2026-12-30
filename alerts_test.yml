@@ -1,0 +1,22 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'chat_hub_inbound_len{job="chat",instance="chat:4000"}'
+        values: '150 150 210 210 210 210 210 210'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ChatInboundBackpressure
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ChatInboundBackpressure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: chat
+              instance: chat:4000
+            exp_annotations:
+              summary: "Chat inbound backlog above 200"
+              description: "chat_hub_inbound_len > 200 for 1m; drops start at BackpressureThreshold=200."

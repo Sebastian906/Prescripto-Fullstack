@@ -73,18 +73,11 @@ func main() {
 
 	e := echo.New()
 	e.HideBanner = true
-	// Redacted access log: method/status/latency only, never URI
-	// (query strings carry tokens). Uses RequestLogger: LoggerWithConfig
-	// is deprecated in Echo v4.
-	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
-		LogMethod:  true,
-		LogStatus:  true,
-		LogLatency: true,
-		LogValuesFunc: func(c echo.Context, v middleware.RequestLoggerValues) error {
-			c.Logger().Infof("method=%s status=%d latency=%s", v.Method, v.Status, v.Latency)
-			return nil
-		},
-	}))
+	// Request id + redacted JSON access log: method/status/latency/requestId
+	// only. Never URI, body, tokens or auth headers.
+	e.Use(middleware.RequestID())
+	e.Use(middleware.RequestLoggerWithConfig(chatMiddleware.AccessLogConfig()))
+
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: cfg.AllowedOrigins,
@@ -93,6 +86,13 @@ func main() {
 		// no chat handler reads `dtoken` (doctors never chat).
 		AllowHeaders: []string{echo.HeaderAuthorization, echo.HeaderContentType, "token", "atoken", "dtoken"},
 	}))
+
+	// Observability: http_requests_total + http_request_duration_seconds.
+	if hm, err := chatMiddleware.RegisterHTTPMetrics(prometheus.DefaultRegisterer); err != nil {
+		log.Printf("metrics: http register: %v", err)
+	} else {
+		e.Use(hm.Middleware())
+	}
 
 	// Rate limiting: WS handshake 10/min/IP, /pending 60/min/admin
 	wsRateLimit := chatMiddleware.RateLimitMiddleware(10.0/60.0, 2) // 10 req/min = 0.167/sec, burst 2

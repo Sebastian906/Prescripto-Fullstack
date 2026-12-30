@@ -973,6 +973,60 @@ Múltiples Instancias:
                   └──────────────────┘
 ```
 
+### Barra de activación de Kubernetes (icebox — H-01b)
+
+Estado: **icebox, sin manifiestos**. `k8s/` no existe y no debe crearse
+hasta que se dispare este gatillo. No se escribe YAML de
+Deployment/Service/Ingress, Helm ni Kustomize antes de eso.
+
+**Depende de:** H-01a (servicio de réplica única estable, sin deuda abierta
+de correctitud/incidentes) y H-04a (las métricas existen y pueden probar la
+necesidad). El gatillo no puede dispararse hasta cumplir ambos.
+
+**Gatillo (cualquiera, solo tras cumplir ambas dependencias):**
+
+- **Segunda réplica del backend** — p95 de latencia HTTP por encima de
+  `200 ms` (objetivo de monitoreo de este doc) durante 7 días consecutivos
+  con carga normal, tras intentar escalado vertical, índices y caché.
+  Propuesta a recalibrar contra la línea base de H-04a cuando exista. El
+  backend NO expone `/metrics` de Prometheus hoy; el p95 sale de la línea
+  JSON de `LoggingInterceptor` (`ms`, `requestId`) o de instrumentación
+  añadida en H-04a.
+- **Escalado independiente del chat** — según ADR-01: brecha sostenida de
+  p95 de latencia WS con el backend ocioso, o `chat_hub_inbound_len`
+  sostenido sobre `150` durante 2 minutos (banda warn; los drops empiezan
+  en `BackpressureThreshold = 200` en `chat/internal/socket/metrics.go`),
+  o cualquier drop por backpressure, observado en `GET :4000/metrics`.
+- **Split de equipo o aislamiento multi-tenant** — necesidad documentada de
+  desplegar/poseer servicios de forma independiente.
+
+**Prerrequisito antes de una segunda réplica del backend:** la caché
+(`backend/src/shared/cache/cache.service.ts`) y el storage del throttler
+son en memoria por proceso. Dos réplicas del backend sin store compartido
+(Redis, Fase 4) implican cachés y rate limits por instancia; o se acepta
+esa degradación explícitamente o se implementa antes el store compartido.
+
+**Esbozo de alcance (solo si el gatillo se dispara):**
+
+- **Deployment** — contenedores stateless de backend (NestJS) y chat (Go),
+  env desde ConfigMap/Secret, readiness desde `GET /health` (chat) y
+  `GET /api/health` (backend), sin volúmenes persistentes.
+- **Service** — ClusterIP interno por workload; el chat es un
+  Deployment/Service separado que escala independiente del backend.
+- **Ingress** — terminación TLS; preserva el prefijo `/api`, Swagger en
+  `/api/docs`, rutas WS (`/ws/chat`, `/ws/admin/:conversationId`),
+  `X-Request-Id`/`Retry-After`, allowlists CORS (`CORS_ORIGINS`,
+  `CHAT_ALLOWED_ORIGINS`) y `rawBody: true` para Stripe.
+- **MongoDB** — Mongo Atlas gestionado (replica set) vía `MONGODB_URI`.
+  Sin Mongo stateful auto-hospedado in-cluster, sin StatefulSets de bases
+  de datos.
+- **Frontend/Admin** — builds estáticos `dist/` servidos desde
+  CDN/object storage, fuera del clúster.
+
+**Fuera de alcance hasta Fase 4:** Redis, colas, worker de outbox
+(`docs/NOTIFICATIONS-ES.md`, "pre-worker") y push en tiempo real. H-01b
+no añade YAML en `k8s/*`. CI no tiene job de deploy hoy.
+
 ### Escalado Vertical
 
 - Aumentar recursos de servidor (CPU, RAM)

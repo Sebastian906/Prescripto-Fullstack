@@ -31,6 +31,7 @@ import { MedicalRecordsModule } from './medical-records/medical-records.module';
 import { PrescriptionsModule } from './prescriptions/prescriptions.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { MlModule } from './ml/ml.module';
+import { MetricsModule } from './shared/metrics/metrics.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { MlModule } from './ml/ml.module';
     PrescriptionsModule,
     ReviewsModule,
     MlModule,
+    MetricsModule,
   ],
   controllers: [AppController],
   providers: [

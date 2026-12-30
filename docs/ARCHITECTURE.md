@@ -976,6 +976,60 @@ Multiple Chat Instance:
                   └──────────────────┘
 ```
 
+### Kubernetes activation bar (icebox — H-01b)
+
+Status: **icebox, no manifests**. `k8s/` does not exist and must not be
+created until this trigger fires. No Deployment/Service/Ingress YAML, Helm
+chart or Kustomize overlay is authored before then.
+
+**Depends on:** H-01a (single-replica service is stable, no open
+correctness/incident debt) and H-04a (metrics exist and can prove the need).
+The trigger cannot fire until both are satisfied.
+
+**Trigger (any one, only after both dependencies are met):**
+
+- **Second backend replica** — p95 HTTP latency above `200 ms` (the
+  monitoring target in this doc) for 7 consecutive days under normal load,
+  with vertical scaling, indexing and caching already tried. Proposal to
+  recalibrate against the H-04a baseline. The backend exposes
+  `GET /metrics` (prom-client: `http_requests_total`,
+  `http_request_duration_seconds`, `suggest_latency_seconds`,
+  `mongo_errors_total`); chat exposes `GET /metrics` on `:4000`
+  (`chat_hub_inbound_len`, `chat_hub_inbound_dropped_total`).
+- **Independent chat scaling** — per ADR-01: sustained p95 WS latency
+  breach with the backend idle, or `chat_hub_inbound_len` sustained above
+  `150` for 2 minutes (warn band; drops start at
+  `BackpressureThreshold = 200` in `chat/internal/socket/metrics.go`), or
+  any backpressure drop, observed on `GET :4000/metrics`.
+- **Team split or multi-tenant isolation** — a documented need to
+  deploy/own services independently.
+
+**Prerequisite before a second backend replica:** cache
+(`backend/src/shared/cache/cache.service.ts`) and throttler storage are
+in-memory per process. Two backend replicas without a shared store (Redis,
+Phase 4) mean per-instance caches and per-instance rate limits; either
+accept that degradation explicitly or land the shared store first.
+
+**Scope sketch (if and only if the trigger fires):**
+
+- **Deployment** — stateless backend (NestJS) and chat (Go) containers, env
+  from ConfigMap/Secret, readiness from `GET /health` (chat) and
+  `GET /api/health` (backend), no persistent volumes.
+- **Service** — internal ClusterIP per workload; chat is a separate
+  Deployment/Service that scales independently of the backend.
+- **Ingress** — TLS termination; preserves the `/api` prefix, Swagger at
+  `/api/docs`, WS routes (`/ws/chat`, `/ws/admin/:conversationId`),
+  `X-Request-Id`/`Retry-After`, CORS allowlists (`CORS_ORIGINS`,
+  `CHAT_ALLOWED_ORIGINS`) and `rawBody: true` for Stripe.
+- **MongoDB** — managed Mongo Atlas (replica set) via `MONGODB_URI`. No
+  self-hosted stateful Mongo in-cluster, no StatefulSets for databases.
+- **Frontend/Admin** — static `dist/` builds served from CDN/object
+  storage, outside the cluster.
+
+**Out of scope until Phase 4:** Redis, queues, outbox worker
+(`docs/NOTIFICATIONS.md`, "pre-worker") and realtime push. H-01b adds no
+`k8s/*` YAML. CI has no deploy job today.
+
 ### Vertical Scaling
 
 - Increase server resources (CPU, RAM)
@@ -1065,6 +1119,9 @@ Alert Channels:
 - `LoggingInterceptor` (global `APP_INTERCEPTOR`) writes one JSON line per request: `{"method","path","status","ms","requestId"}`. Errors also log with their status via `catchError`.
 - `HttpRequestIdFilter` (global `APP_FILTER`) propagates the id to client-visible errors: body `{statusCode, message, requestId}` + `X-Request-Id` header. HTTP 429 keeps `Retry-After` via the patched `ThrottlerExceptionFilter` with the same `requestId`.
 - CORS exposes `X-Request-Id` (`exposedHeaders`) so the admin panel can read it via axios and display it in toasts.
+- Health: backend `GET /api/health` (alias `GET /health`), chat `GET /health`. Both public and exempt from throttling/rate limits so probes never consume quota.
+- Metrics: backend `GET /metrics` (`backend/src/shared/metrics/`), chat `GET /metrics` (`chat/internal/socket/metrics.go`, `chat/internal/middleware/metrics.go`). Public by design (Prometheus is not a browser); compose binds backend/prometheus/grafana to `127.0.0.1`.
+- Local stack: `docker compose --profile observability up -d` starts Prometheus (`127.0.0.1:9090`, `prometheus.yml` + `alerts.yml`) and Grafana (`127.0.0.1:3001`, `grafana/dashboard.json`, 4 panels). Alert `ChatInboundBackpressure`: `chat_hub_inbound_len > 200` for 1m (verified with `promtool test rules alerts_test.yml`).
 
 ## Security Architecture
 
