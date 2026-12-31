@@ -1132,6 +1132,53 @@ CD promueve solo commits que ya pasaron `ci.yml` (lint + tests + build).
    automáticamente el rollback correcto para un paquete que no cambió.
    Manual, sin CD.
 
+### Barra de activación de IaC cloud (icebox — H-01c)
+
+Estado: **deferred**. compose es la IaC hasta nuevo aviso (H-01a).
+`infra/terraform/` no existe y no debe crearse hasta que se dispare este
+gatillo. Ningún recurso cloud de red, base de datos gestionada, DNS,
+secreto o servicio se aprovisiona antes de eso. Sin stateful sets
+autogestionados.
+
+**Lo que existe hoy (H-01a):** `compose.yml` versionado levanta `mongo`
+(replica set de un nodo `rs0`), `backend`, `chat`, `frontend`, `admin` y el
+perfil opcional `observability` (Prometheus + Grafana), con healthchecks y el
+volumen nombrado `mongo_data`. `docs/DOCKER.md` es el runbook. El `.env`
+raíz y los `.env` por paquete quedan locales y en `.gitignore`; los
+`.env.example` solo tienen placeholders.
+
+**Gatillo (todas las condiciones):**
+
+- **Cuenta cloud nombrada** — existe proveedor y cuenta/región reales y se
+  escriben en esta sección (proveedor + account id). Sin cuenta, sin IaC.
+- **Decisión de Mongo gestionado registrada** — se elige MongoDB gestionado
+  (replica set vía `MONGODB_URI`) frente a autohospedado. Nunca StatefulSets
+  de base de datos autogestionados.
+- **State backend y gestor de secretos elegidos antes de que aterrice
+  cualquier recurso** — state remoto de Terraform (cifrado, versionado, con
+  lock) y almacén de secretos (env inyectado en deploy, nunca commiteado) se
+  eligen y registran aquí primero.
+
+**Prerrequisito antes del primer `terraform apply`:** state backend y gestor
+de secretos elegidos; `.gitignore` cubre state y tfvars de Terraform;
+gitleaks (H-02, job `secrets` en `ci.yml`) en verde; ningún `.env`,
+`*.tfvars` ni archivo de state commiteado.
+
+**Esbozo de alcance (solo si el gatillo se dispara):**
+
+- **Red** — VPC/VNet con subredes, ruteo y acceso privado al MongoDB
+  gestionado.
+- **MongoDB gestionado** — replica set en el servicio gestionado, con
+  backups, solo TLS, accedido vía `MONGODB_URI`.
+- **Dos servicios** — contenedores stateless para backend (NestJS `:3000`) y
+  chat (Go `:4000`), readiness desde `GET /api/health` y `GET /health`, env
+  desde el gestor de secretos, allowlists CORS (`CORS_ORIGINS`,
+  `CHAT_ALLOWED_ORIGINS`) y rotación
+  `JWT_SECRET_CURRENT/PREVIOUS/DEADLINE` preservadas.
+- **Fuera de alcance:** stateful sets autogestionados (sin Mongo
+  in-cluster), Redis/colas/worker de outbox (Fase 4), automatización CD
+  (H-04b), manifiestos de Kubernetes (H-01b).
+
 ### Escalado Vertical
 
 - Aumentar recursos de servidor (CPU, RAM)

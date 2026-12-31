@@ -5,6 +5,15 @@
 *.pem
 *.key
 
+# Terraform state / secrets (never commit; .terraform.lock.hcl stays tracked)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+
 # Deps / build
 node_modules/
 dist/
