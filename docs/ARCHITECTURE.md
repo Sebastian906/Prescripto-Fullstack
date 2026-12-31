@@ -1167,8 +1167,12 @@ state file committed.
 - **Two services** — stateless containers for backend (NestJS `:3000`) and
   chat (Go `:4000`), readiness from `GET /api/health` and `GET /health`, env
   from the secret manager, CORS allowlists (`CORS_ORIGINS`,
-  `CHAT_ALLOWED_ORIGINS`) and the
-  `JWT_SECRET_CURRENT/PREVIOUS/DEADLINE` rotation preserved.
+  `CHAT_ALLOWED_ORIGINS`) and the JWT rotation preserved:
+  `JWT_SECRET_CURRENT` (current key; legacy `JWT_SECRET` fallback),
+  `JWT_SECRET_PREVIOUS` (accepted only inside the rotation window) and
+  `JWT_ROTATION_DEADLINE` (RFC 3339 timestamp). If
+  `JWT_ROTATION_DEADLINE` is absent or malformed, both services reject the
+  previous secret (fail closed).
 - **Out of scope:** self-managed stateful sets (no in-cluster Mongo),
   Redis/queues/outbox worker (Phase 4), CD automation (H-04b), Kubernetes
   manifests (H-01b).

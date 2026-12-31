@@ -1173,8 +1173,12 @@ gitleaks (H-02, job `secrets` en `ci.yml`) en verde; ningún `.env`,
 - **Dos servicios** — contenedores stateless para backend (NestJS `:3000`) y
   chat (Go `:4000`), readiness desde `GET /api/health` y `GET /health`, env
   desde el gestor de secretos, allowlists CORS (`CORS_ORIGINS`,
-  `CHAT_ALLOWED_ORIGINS`) y rotación
-  `JWT_SECRET_CURRENT/PREVIOUS/DEADLINE` preservadas.
+  `CHAT_ALLOWED_ORIGINS`) y la rotación JWT preservada:
+  `JWT_SECRET_CURRENT` (clave actual; fallback legacy `JWT_SECRET`),
+  `JWT_SECRET_PREVIOUS` (aceptada solo dentro de la ventana de rotación) y
+  `JWT_ROTATION_DEADLINE` (timestamp RFC 3339). Si `JWT_ROTATION_DEADLINE`
+  falta o es inválido, ambos servicios rechazan el secreto anterior
+  (fail closed).
 - **Fuera de alcance:** stateful sets autogestionados (sin Mongo
   in-cluster), Redis/colas/worker de outbox (Fase 4), automatización CD
   (H-04b), manifiestos de Kubernetes (H-01b).
