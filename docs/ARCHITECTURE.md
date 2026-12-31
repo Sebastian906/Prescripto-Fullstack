@@ -1127,6 +1127,56 @@ only commits that already passed `ci.yml` (lint + tests + build).
    artifact per package). The previous repository tag is not automatically
    the right rollback for a package that did not change. Manual, no CD.
 
+### Cloud IaC activation bar (icebox — H-01c)
+
+Status: **deferred**. Compose is the IaC until further notice (H-01a).
+`infra/terraform/` does not exist and must not be created until this trigger
+fires. No cloud network, managed database, DNS, secret or service resource
+is provisioned before then. No self-managed stateful sets.
+
+**What exists today (H-01a):** versioned `compose.yml` starts `mongo`
+(single-node replica set `rs0`), `backend`, `chat`, `frontend`, `admin` and
+the optional `observability` profile (Prometheus + Grafana), with
+healthchecks and the `mongo_data` named volume. `docs/DOCKER.md` is the run
+book. Root `.env` and per-package `.env` files stay local and gitignored;
+`.env.example` holds placeholders only.
+
+**Trigger (all conditions):**
+
+- **Named cloud account** — a real provider and account/region are chosen
+  and named in this section (provider + account id). No account, no IaC.
+- **Managed-Mongo decision recorded** — managed MongoDB replica set via
+  `MONGODB_URI` is chosen over self-hosting. No self-managed database
+  StatefulSets ever.
+- **State backend and secret manager chosen before any resource lands** —
+  remote Terraform state (encrypted, versioned, locked) and the secret
+  store (env injected at deploy time, never committed) are selected and
+  recorded here first.
+
+**Prerequisite before the first `terraform apply`:** state backend and
+secret manager selected; `.gitignore` covers Terraform state and tfvars;
+gitleaks (H-02, `secrets` job in `ci.yml`) green; no `.env`, `*.tfvars` or
+state file committed.
+
+**Scope sketch (only if the trigger fires):**
+
+- **Network** — VPC/VNet with subnets, routing and private access to the
+  managed MongoDB.
+- **Managed MongoDB** — replica set in the managed service, backups
+  enabled, TLS only, reached via `MONGODB_URI`.
+- **Two services** — stateless containers for backend (NestJS `:3000`) and
+  chat (Go `:4000`), readiness from `GET /api/health` and `GET /health`, env
+  from the secret manager, CORS allowlists (`CORS_ORIGINS`,
+  `CHAT_ALLOWED_ORIGINS`) and the JWT rotation preserved:
+  `JWT_SECRET_CURRENT` (current key; legacy `JWT_SECRET` fallback),
+  `JWT_SECRET_PREVIOUS` (accepted only inside the rotation window) and
+  `JWT_ROTATION_DEADLINE` (RFC 3339 timestamp). If
+  `JWT_ROTATION_DEADLINE` is absent or malformed, both services reject the
+  previous secret (fail closed).
+- **Out of scope:** self-managed stateful sets (no in-cluster Mongo),
+  Redis/queues/outbox worker (Phase 4), CD automation (H-04b), Kubernetes
+  manifests (H-01b).
+
 ### Vertical Scaling
 
 - Increase server resources (CPU, RAM)
