@@ -1079,29 +1079,58 @@ CD promueve solo commits que ya pasaron `ci.yml` (lint + tests + build).
 1. **Tag** — el repo aún no tiene convención de tags; usar `vX.Y.Z`
    (semver, tag anotado, indicando en el mensaje qué paquetes cambiaron):
    `git tag -a vX.Y.Z -m "vX.Y.Z: <paquetes>" && git push origin vX.Y.Z`.
-2. **Build (por paquete cambiado, según `CHECKS.md`)**:
-   - backend: `cd backend && pnpm install && pnpm lint && pnpm test && pnpm build`
+2. **Build desde un checkout limpio del tag, por paquete cambiado** — nunca
+   construir artefactos desde el worktree sucio:
+   `git worktree add ../release-vX.Y.Z vX.Y.Z` y ejecutar cada comando
+   dentro de `../release-vX.Y.Z` (quitar con
+   `git worktree remove ../release-vX.Y.Z` al terminar).
+   - backend: `cd backend && pnpm install --frozen-lockfile && pnpm exec eslint "{src,apps,libs,test}/**/*.ts" && pnpm exec jest --runInBand src/tests && pnpm build`,
      y luego `pnpm start:prod` (`pnpm build` es obligatorio: la migración lee
-     `dist/migration/sql/001_create_schema.sql`).
-   - frontend: `cd frontend && pnpm install && pnpm lint && pnpm build`,
-     servir `dist/`.
-   - admin: `cd admin && pnpm install && pnpm build`, servir `dist/` (sin
-     scripts de lint/test).
-   - chat: `cd chat && go mod download && go vet ./... && go test ./internal/... ./cmd/... && go build -o bin/chat-service ./cmd/server`.
-   - ml (offline, solo si se tocó): `python -m unittest discover -s tests -v`;
+     `dist/migration/sql/001_create_schema.sql`). El eslint va sin `--fix` y
+     jest queda limitado igual que en `ci.yml`; `pnpm lint` muta archivos y
+     los `*.spec.ts` scaffold son fallos preexistentes.
+   - frontend: `cd frontend && pnpm install --frozen-lockfile && pnpm lint`,
+     luego definir `VITE_BACKEND_URL=<https api url>` y
+     `VITE_CHAT_SERVICE_URL=<wss chat url>` (`export ...` en bash,
+     `$env:...` en PowerShell) y ejecutar `pnpm build`; servir `dist/`. Vite
+     incrusta `VITE_*` en el build, así que las URLs de despliegue se
+     definen antes de construir.
+   - admin: `cd admin && pnpm install --frozen-lockfile`, luego definir
+     `VITE_BACKEND_URL=<https api url>` y ejecutar `pnpm build`; servir
+     `dist/` (sin scripts de lint/test; admin solo consume
+     `VITE_BACKEND_URL`).
+   - chat: `cd chat && go mod download && go vet ./... && go test ./internal/bot/... ./internal/auth/... ./internal/config/... ./internal/socket/... ./internal/llm/... ./internal/rag/... -count=1 && go build -o bin/chat-service ./cmd/server`.
+   - ml (offline, solo si cambió código ML): `cd ml && pip install -r requirements.lock.txt && python -m unittest discover -s tests -v`;
      nada que desplegar.
-3. **Smoke**:
-   - `curl -fsS http://<host>:3000/api/health` y
-     `http://<host>:4000/health` → `{"status":"ok"}`.
-   - Swagger renderiza en `http://<host>:3000/api/docs`.
-   - `k6 run --env BASE_URL=http://<host>:3000 --env TOKEN=<patient jwt> --env DOC_ID=<docId> scripts/k6/booking-smoke.js`
-     (umbral p95 < 800 ms, sin 5xx).
-   - Login paciente (`token`) y login admin (`atoken`) devuelven 200; un
-     handshake WS a `ws://<host>:4000/ws/chat` con el header `token` del
-     paciente abre.
+3. **Smoke** — hosts remotos solo con TLS (`https://`, `wss://`);
+   `http://`/`ws://` únicamente para localhost:
+   - `curl -fsS https://<host>/api/health` y
+     `https://<chat-host>/health` → `{"status":"ok"}`.
+   - Swagger renderiza en `https://<host>/api/docs`.
+   - Login paciente `POST /api/auth/login` (`token`) y login admin
+     `POST /api/admin/login` (`atoken`) devuelven `201` (default POST de
+     Nest) con el token en el cuerpo.
+   - Un handshake WS a `wss://<chat-host>/ws/chat` con el header `token`
+     del paciente abre.
    - `POST /api/appointments/stripe-webhook` conserva `rawBody: true`
      (el test de firma pasa).
-4. **Rollback** — redeploy del tag `vX.Y.Z` anterior; manual, sin CD.
+   - **Chequeo de booking — solo en entorno aislado** (BD de
+     staging/piloto con cuenta de prueba dedicada, doctor de prueba y slots
+     futuros libres; nunca sobre citas reales de pacientes). Chequeo de una
+     sola reserva: `POST /api/appointments/book-appointment` devuelve `201`
+     con `{"success":true}`; limpiar cancelando
+     (`PATCH /api/appointments/cancel-appointment`) o limpiando la BD de
+     prueba. Chequeo de carga opcional desde la raíz del repo contra ese
+     mismo entorno aislado:
+     `k6 run --env BASE_URL=https://<host> --env TOKEN=<test patient jwt> --env DOC_ID=<test docId> scripts/k6/booking-smoke.js`
+     (50 VUs colisionando a propósito, umbral p95 < 800 ms; su check
+     `no 5xx` prueba que el servidor aguanta la colisión, no el éxito por
+     request).
+4. **Rollback** — redeploy de la última versión desplegada conocida-buena de
+   cada paquete, registrada por paquete en el log de deploy (tag + commit/
+   artefacto inmutable por paquete). El tag anterior del repo no es
+   automáticamente el rollback correcto para un paquete que no cambió.
+   Manual, sin CD.
 
 ### Escalado Vertical
 
