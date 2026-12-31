@@ -5,9 +5,10 @@ import { Trend } from 'k6/metrics';
 const bookingP95 = new Trend('booking_p95');
 
 // Slots alineados a generateDaySlots (cada 30m). Colisión intencional y realista.
+// ponytail: sin cero a la izquierda; SLOT_TIME_PATTERN rechaza "01:00 PM".
 const SLOTS = [
     '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM',
-    '12:00 PM', '12:30 PM', '01:00 PM', '02:00 PM',
+    '12:00 PM', '12:30 PM', '1:00 PM', '2:00 PM',
 ];
 
 export const options = {
@@ -24,6 +25,12 @@ if (!TOKEN || !DOC_ID) {
     throw new Error('TOKEN y DOC_ID requeridos: k6 run --env TOKEN=<t> --env DOC_ID=<id> scripts/k6/booking-smoke.js');
 }
 
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(BASE);
+
+if (!LOCAL && !BASE.startsWith('https://')) {
+    throw new Error('BASE_URL remoto debe usar https:// (el token no viaja en claro)');
+}
+
 export default function () {
     const slotTime = SLOTS[__VU % SLOTS.length];
     const res = http.post(
@@ -32,6 +39,8 @@ export default function () {
         { headers: { 'Content-Type': 'application/json', token: TOKEN } },
     );
     bookingP95.add(res.timings.duration);
+    // ponytail: 50 VUs x 8 slots colisionan a propósito; "no 5xx" mide aguante,
+    // no éxito por request. Solo contra entorno aislado (crea citas reales).
     check(res, { 'no 5xx': (r) => r.status < 500 });
     sleep(1);
 }

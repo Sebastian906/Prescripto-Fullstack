@@ -1039,6 +1039,99 @@ esa degradación explícitamente o se implementa antes el store compartido.
 (`docs/NOTIFICATIONS-ES.md`, "pre-worker") y push en tiempo real. H-01b
 no añade YAML en `k8s/*`. CI no tiene job de deploy hoy.
 
+### Barra de activación de CD (icebox — H-04b)
+
+Estado: **icebox, sin pipeline**. `.github/workflows/cd.yml` no existe y
+no debe crearse hasta que se dispare este gatillo. No se escribe workflow de
+deploy, push a registry ni automatización de release antes de eso. Los
+deploys manuales versionados por paquete siguen siendo la única vía.
+
+**Depende de:** H-01a (servicio de réplica única estable, sin deuda abierta
+de correctitud/incidentes), H-04a (las métricas y el dashboard existen para
+probar la necesidad — satisfecho) y el gatillo de H-01b (2+ réplicas
+healthy + LB + deploys con health-gate disponibles de verdad). CI tiene hoy
+solo `ci.yml` y `ml.yml`; ningún job de deploy.
+
+**Gatillo (todas las condiciones, tras las dependencias):**
+
+- **Dos o más réplicas healthy detrás de un balanceador** — el gatillo de
+  H-01b ya se disparó y sus manifiestos están en uso (Kubernetes o
+  equivalente). Una réplica = no hay rolling deploy que automatizar.
+- **Deploys con health-gate disponibles** — `GET /health` (chat) y
+  `GET /api/health` (backend) ya responden `{"status":"ok"}` y están
+  cableados como probes de readiness/liveness por el runtime.
+- **Estado compartido listo o degradación aceptada por escrito** — la caché
+  y el throttler son en memoria por proceso
+  (`backend/src/shared/cache/cache.service.ts`) y los rolling restarts rompen
+  el estado por proceso; Redis (Fase 4) o una degradación aceptada
+  explícitamente deben existir antes.
+- **Coste de release** — el mismo paquete se despliega manualmente más de
+  una vez por semana, o un rollback ocurre sin un tag inmutable al que volver.
+
+**Prerrequisito antes del primer job de CD:** un tag versionado inmutable
+por paquete (este checklist), credenciales de registry y env de runtime
+desde GitHub Secrets o la plataforma — nunca un `.env` commiteado, nunca
+un `JWT_SECRET` plano (mantener la rotación `CURRENT/PREVIOUS/DEADLINE`).
+CD promueve solo commits que ya pasaron `ci.yml` (lint + tests + build).
+
+**Checklist manual de release (mientras tanto — `tag → build → smoke`):**
+
+1. **Tag** — el repo aún no tiene convención de tags; usar `vX.Y.Z`
+   (semver, tag anotado, indicando en el mensaje qué paquetes cambiaron):
+   `git tag -a vX.Y.Z -m "vX.Y.Z: <paquetes>" && git push origin vX.Y.Z`.
+2. **Build desde un checkout limpio del tag, por paquete cambiado** — nunca
+   construir artefactos desde el worktree sucio:
+   `git worktree add ../release-vX.Y.Z vX.Y.Z` y ejecutar cada comando
+   dentro de `../release-vX.Y.Z` (quitar con
+   `git worktree remove ../release-vX.Y.Z` al terminar).
+   - backend: `cd backend && pnpm install --frozen-lockfile && pnpm exec eslint "{src,apps,libs,test}/**/*.ts" && pnpm exec jest --runInBand src/tests && pnpm build`,
+     y luego `pnpm start:prod` (`pnpm build` es obligatorio: la migración lee
+     `dist/migration/sql/001_create_schema.sql`). El eslint va sin `--fix` y
+     jest queda limitado igual que en `ci.yml`; `pnpm lint` muta archivos y
+     los `*.spec.ts` scaffold son fallos preexistentes.
+   - frontend: `cd frontend && pnpm install --frozen-lockfile && pnpm lint`,
+     luego definir `VITE_BACKEND_URL=<https api url>` y
+     `VITE_CHAT_SERVICE_URL=<wss chat url>` (`export ...` en bash,
+     `$env:...` en PowerShell) y ejecutar `pnpm build`; servir `dist/`. Vite
+     incrusta `VITE_*` en el build, así que las URLs de despliegue se
+     definen antes de construir.
+   - admin: `cd admin && pnpm install --frozen-lockfile`, luego definir
+     `VITE_BACKEND_URL=<https api url>` y ejecutar `pnpm build`; servir
+     `dist/` (sin scripts de lint/test; admin solo consume
+     `VITE_BACKEND_URL`).
+   - chat: `cd chat && go mod download && go vet ./... && go test ./internal/bot/... ./internal/auth/... ./internal/config/... ./internal/socket/... ./internal/llm/... ./internal/rag/... -count=1 && go build -o bin/chat-service ./cmd/server`.
+   - ml (offline, solo si cambió código ML): `cd ml && pip install -r requirements.lock.txt && python -m unittest discover -s tests -v`;
+     nada que desplegar.
+3. **Smoke** — hosts remotos solo con TLS (`https://`, `wss://`);
+   `http://`/`ws://` únicamente para localhost:
+   - `curl -fsS https://<host>/api/health` y
+     `https://<chat-host>/health` → `{"status":"ok"}`.
+   - Swagger renderiza en `https://<host>/api/docs`.
+   - Login paciente `POST /api/auth/login` (`token`) y login admin
+     `POST /api/admin/login` (`atoken`) devuelven `201` (default POST de
+     Nest) con el token en el cuerpo.
+   - Un handshake WS a `wss://<chat-host>/ws/chat` con el header `token`
+     del paciente abre.
+   - `POST /api/appointments/stripe-webhook` conserva `rawBody: true`
+     (el test de firma pasa).
+   - **Chequeo de booking — solo en entorno aislado** (BD de
+     staging/piloto con cuenta de prueba dedicada, doctor de prueba y slots
+     futuros libres; nunca sobre citas reales de pacientes). Chequeo de una
+     sola reserva: `POST /api/appointments/book-appointment` devuelve `201`
+     con `{"success":true}`; limpiar cancelando
+     (`PATCH /api/appointments/cancel-appointment`) o limpiando la BD de
+     prueba. Chequeo de carga opcional desde la raíz del repo contra ese
+     mismo entorno aislado:
+     `k6 run --env BASE_URL=https://<host> --env TOKEN=<test patient jwt> --env DOC_ID=<test docId> scripts/k6/booking-smoke.js`
+     (50 VUs colisionando a propósito, umbral p95 < 800 ms; su check
+     `no 5xx` prueba que el servidor aguanta la colisión, no el éxito por
+     request).
+4. **Rollback** — redeploy de la última versión desplegada conocida-buena de
+   cada paquete, registrada por paquete en el log de deploy (tag + commit/
+   artefacto inmutable por paquete). El tag anterior del repo no es
+   automáticamente el rollback correcto para un paquete que no cambió.
+   Manual, sin CD.
+
 ### Escalado Vertical
 
 - Aumentar recursos de servidor (CPU, RAM)
