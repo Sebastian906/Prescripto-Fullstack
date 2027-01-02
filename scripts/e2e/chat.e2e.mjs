@@ -8,6 +8,13 @@
  */
 import { existsSync } from 'node:fs';
 
+if (typeof WebSocket === 'undefined') {
+  console.error(
+    'chat.e2e.mjs requires global WebSocket (Node.js 22.4+). On Node 20.12-22.3 run with --experimental-websocket.',
+  );
+  process.exit(2);
+}
+
 const BASE = (process.env.E2E_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const CHAT = (process.env.E2E_CHAT_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 const WS = (process.env.E2E_CHAT_WS ?? CHAT.replace(/^http/, 'ws')).replace(/\/$/, '');
@@ -126,18 +133,37 @@ async function main() {
     check(r.json !== null, 'respuesta no JSON');
   });
 
-  await step('C09', 'WS /ws/chat sin token -> rechazado', async () => {
-    let rejected = false;
-    try { const ws = await openWs(`${WS}/ws/chat`, 3000); ws.close(); } catch { rejected = true; }
-    check(rejected, 'el handshake WS sin token fue aceptado');
+  await step('C09', 'WS /ws/chat sin token -> rechazado con 401', async () => {
+    let r;
+    try {
+      r = await call(CHAT, 'GET', '/ws/chat');
+    } catch (e) {
+      throw new Error(`probe sin token falló en transporte (no es rechazo de auth): ${e.message}`);
+    }
+    check(r.status === 401, `esperado 401 en el handshake sin token, recibido ${r.status} ${r.text}`);
   });
 
-  await step('C10', 'WS /ws/chat con token (?token=) -> chat bot responde', async () => {
+  await step('C10', 'WS /ws/chat con token (?token=) -> welcome y luego responde el bot', async () => {
     const ws = await openWs(`${WS}/ws/chat?token=${encodeURIComponent(ctx.token)}&lang=es`);
+    const welcome = await waitMessage(
+      ws,
+      (m) => m?.sender === 'bot' && typeof m?.content === 'string' && m.content.length > 0 && !!m.conversationId,
+      10000,
+    );
+    ctx.conversationId = welcome.conversationId;
+    const replyPromise = waitMessage(
+      ws,
+      (m) =>
+        m?.sender === 'bot' &&
+        typeof m?.content === 'string' &&
+        m.content.length > 0 &&
+        m.conversationId === ctx.conversationId &&
+        m.event === undefined,
+      10000,
+    );
     ws.send(JSON.stringify({ content: 'hola' }));
-    const msg = await waitMessage(ws, (m) => typeof m?.content === 'string' && m.content.length > 0 && !!m.conversationId, 10000);
-    ctx.conversationId = msg.conversationId;
-    check(msg.sender === 'bot' || msg.sender === 'user', `sender=${msg.sender}`);
+    const reply = await replyPromise;
+    check(reply.id !== welcome.id, 'la respuesta del bot es el welcome inicial, no una respuesta al mensaje');
     ws.close();
   }, { fatal: true });
 

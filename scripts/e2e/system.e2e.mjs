@@ -192,18 +192,27 @@ async function main() {
     check(noToken.status === 401, `sin token ${noToken.status}`);
     const wrong = await req('GET', '/api/appointments/user-appointments', { dtoken: ctx.dtoken });
     check(wrong.status === 401, `dtoken en ruta de paciente ${wrong.status}`);
-    const admin = await req('GET', '/api/admin/all-doctors', { token: ctx.token });
-    check(admin.status === 401, `token de paciente en ruta admin ${admin.status}`);
+    const wrongAdminHeader = await req('GET', '/api/admin/all-doctors', { token: ctx.token });
+    check(wrongAdminHeader.status === 401, `header equivocado en ruta admin ${wrongAdminHeader.status}`);
+    const patientAsAdmin = await req('GET', '/api/admin/all-doctors', { atoken: ctx.token });
+    check(patientAsAdmin.status === 401, `token de paciente en atoken ${patientAsAdmin.status}`);
   });
 
-  await step('S12', 'ValidationPipe global: campo extra y enum inválido -> 400', async () => {
-    const r = await req('POST', '/api/consents', {
+  await step('S12', 'ValidationPipe global: enum inválido y campo extra -> 400 por separado', async () => {
+    const badStatus = await req('POST', '/api/consents', {
       token: ctx.token,
-      body: { scope: 'treatment', version: '1.0', status: 'weird', hack: true },
+      body: { scope: 'treatment', version: '1.0', status: 'weird' },
     });
-    check(r.status === 400, `status ${r.status} ${r.text}`);
-    const msg = text(r).toLowerCase();
-    check(msg.includes('status') || msg.includes('hack') || msg.includes('should not exist'), `message=${text(r)}`);
+    check(badStatus.status === 400, `enum inválido status ${badStatus.status} ${badStatus.text}`);
+    check(text(badStatus).toLowerCase().includes('status'), `message=${text(badStatus)}`);
+
+    const extraField = await req('POST', '/api/consents', {
+      token: ctx.token,
+      body: { scope: 'treatment', version: '1.0', status: 'granted', hack: true },
+    });
+    check(extraField.status === 400, `campo extra status ${extraField.status} ${extraField.text}`);
+    const extraMsg = text(extraField).toLowerCase();
+    check(extraMsg.includes('hack') && extraMsg.includes('should not exist'), `message=${text(extraField)}`);
   });
 
   await step('S13', 'POST /api/consents (granted) + GET /api/consents/mine', async () => {
@@ -257,7 +266,9 @@ async function main() {
   await step('S18', 'available-slots ya no ofrece 10:00 AM en el día 1', async () => {
     const r = await req('GET', `/api/appointments/available-slots?docId=${ctx.docId}&date=${DAY1.query}`);
     check(r.status === 200, `status ${r.status}`);
-    check(!(r.json?.slots ?? []).includes(DAY1.time), `slots=${JSON.stringify(r.json?.slots)}`);
+    check(r.json?.success === true, `body ${r.text}`);
+    check(Array.isArray(r.json?.slots), `slots no es array: ${r.text}`);
+    check(!r.json.slots.includes(DAY1.time), `slots=${JSON.stringify(r.json.slots)}`);
   });
 
   await step('S19', 'PATCH payment-cod marca la cita pagada (COD)', async () => {
@@ -294,22 +305,21 @@ async function main() {
 
   await step('S23', 'GET /api/notifications: fan-out booked + paid (poll)', async () => {
     let list = [];
+    let last;
     for (let i = 0; i < 4; i++) {
-      const r = await req('GET', '/api/notifications', { token: ctx.token });
-      check(r.status === 200, `status ${r.status} ${r.text}`);
-      list = r.json?.notifications ?? [];
+      last = await req('GET', '/api/notifications', { token: ctx.token });
+      check(last.status === 200, `status ${last.status} ${last.text}`);
+      check(Array.isArray(last.json?.notifications), `notifications no es array: ${last.text}`);
+      list = last.json.notifications;
       if (list.some((n) => n.type === 'booked') && list.some((n) => n.type === 'paid')) break;
       await sleep(300);
     }
     check(list.some((n) => n.type === 'booked'), `sin notificación booked: ${JSON.stringify(list.map((n) => n.type))}`);
     check(list.some((n) => n.type === 'paid'), `sin notificación paid: ${JSON.stringify(list.map((n) => n.type))}`);
     ctx.notification = list.find((n) => n.type === 'booked');
-    check(typeof r_unread(ctx, list) === 'number', 'unreadCount ausente');
+    ctx.paidNotification = list.find((n) => n.type === 'paid');
+    check(typeof last?.json?.unreadCount === 'number', `unreadCount ausente en el último poll: ${last?.text}`);
   });
-
-  function r_unread(_ctx, list) {
-    return list.filter((n) => !n.readAt).length;
-  }
 
   await step('S24', 'PATCH /api/notifications/:id/read sella readAt y sale de unreadOnly', async () => {
     const r = await req('PATCH', `/api/notifications/${ctx.notification._id}/read`, { token: ctx.token });
@@ -317,7 +327,10 @@ async function main() {
     check(!!(r.json?.readAt ?? r.json?.notification?.readAt), `sin readAt: ${r.text}`);
     const unread = await req('GET', '/api/notifications?unreadOnly=true', { token: ctx.token });
     check(unread.status === 200, `unread ${unread.status}`);
-    check(!(unread.json?.notifications ?? []).some((n) => n._id === ctx.notification._id), 'la notificación leída sigue en unreadOnly');
+    const unreadList = unread.json?.notifications;
+    check(Array.isArray(unreadList), `notifications no es array: ${unread.text}`);
+    check(!unreadList.some((n) => n._id === ctx.notification._id), 'la notificación leída sigue en unreadOnly');
+    check(unreadList.some((n) => n._id === ctx.paidNotification?._id), 'la notificación paid no aparece en unreadOnly');
   });
 
   await step('S25', 'PATCH /api/doctors/complete-appointment (dtoken)', async () => {
