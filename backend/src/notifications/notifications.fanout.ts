@@ -1,4 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnApplicationShutdown,
+} from '@nestjs/common';
 import {
   OutboxEventMap,
   OutboxEventName,
@@ -27,9 +32,12 @@ import {
 // El payload de entrada es IDs + timestamps (OutboxEventRecord). El email de
 // destino es un dato de ENTREGA resuelto por el caller tras la tx: nunca se
 // persiste en el outbox ni en la notificacion.
+const SHUTDOWN_DRAIN_TIMEOUT_MS = 10_000;
 @Injectable()
-export class NotificationsFanout {
+export class NotificationsFanout implements OnApplicationShutdown {
   private readonly logger = new Logger(NotificationsFanout.name);
+  // Envíos fire-and-forget aún en vuelo: se drenan acotadamente al apagar.
+  private readonly inflight = new Set<Promise<void>>();
 
   constructor(
     @Inject(NOTIFIER) private readonly notifier: Notifier,
@@ -87,19 +95,41 @@ export class NotificationsFanout {
   // Envoltorio best-effort para los productores (hooks de citas): arma el
   // OutboxEventRecord, corta si no hay email de entrega y NUNCA propaga al
   // request. Centraliza el try/catch para no duplicarlo en cada hook.
-  async dispatchSafe(
+  dispatchSafe(
     event: OutboxEventName,
     payload: OutboxEventMap[OutboxEventName],
     recipientEmail: string,
   ): Promise<void> {
-    try {
-      await this.dispatch(
-        { event, payload, dispatchedAt: null, createdAt: new Date() },
-        recipientEmail,
-      );
-    } catch (err) {
+    const task = this.dispatch(
+      { event, payload, dispatchedAt: null, createdAt: new Date() },
+      recipientEmail,
+    ).then(
+      () => undefined,
+      (err) => {
+        this.logger.warn(
+          `notification dispatch failed for event=${event}: ${String(err)}`,
+        );
+      },
+    );
+    this.inflight.add(task);
+    void task.then(() => this.inflight.delete(task));
+    return task;
+  }
+
+  // Los callers hacen `void dispatchSafe(...)`; el shutdown espera esos
+  // envíos con un tope para no colgar el proceso si SMTP está lento.
+  async onApplicationShutdown(): Promise<void> {
+    if (this.inflight.size === 0) return;
+    this.logger.log(`draining ${this.inflight.size} pending notification(s)`);
+    await Promise.race([
+      Promise.allSettled([...this.inflight]),
+      new Promise<void>((resolve) =>
+        setTimeout(resolve, SHUTDOWN_DRAIN_TIMEOUT_MS),
+      ),
+    ]);
+    if (this.inflight.size > 0) {
       this.logger.warn(
-        `notification dispatch failed for event=${event}: ${String(err)}`,
+        `shutdown drain timed out with ${this.inflight.size} notification(s) in flight`,
       );
     }
   }

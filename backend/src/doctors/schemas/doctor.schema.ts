@@ -14,7 +14,7 @@ export class Doctor {
   @Prop({ required: true })
   password!: string;
 
-  @Prop({ required: true, default: '' })
+  @Prop({ default: '' })
   image!: string;
 
   @Prop({ required: true })

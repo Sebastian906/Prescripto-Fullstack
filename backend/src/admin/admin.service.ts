@@ -65,7 +65,7 @@ export class AdminService {
 
   async addDoctor(
     body: any,
-    imageFile: Parameters<CloudinaryService['uploadImage']>[0],
+    imageFile?: Parameters<CloudinaryService['uploadImage']>[0],
   ) {
     const {
       name,

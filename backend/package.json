@@ -13,8 +13,8 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
-    "test": "jest --testPathIgnorePatterns scheduling.bench",
-    "test:bench": "jest --runInBand scheduling.bench",
+    "test": "jest",
+    "test:bench": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathPatterns=scheduling.bench",
     "ml:gates": "ts-node --transpile-only scripts/check-ml-gates.ts",
     "ml:g5:attest": "ts-node --transpile-only scripts/attest-ml-g5.ts",
     "ml:dataset": "ts-node --transpile-only src/ml-serving/dataset/build-dataset.ts",
@@ -102,6 +102,10 @@
     },
     "testMatch": [
       "**/*.spec.ts"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "scheduling\\.bench\\.spec\\.ts$"
     ],
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"

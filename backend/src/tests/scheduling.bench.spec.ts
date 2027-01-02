@@ -16,9 +16,10 @@
  *   (ver scheduling.controller.ts: POST api/scheduling/suggest-slot).
 
  * Ejecucion (<5min, sin dependencias nuevas, sin servidor, sin DB):
- *   cd backend && pnpm test -- scheduling.bench
+ *   cd backend && pnpm test:bench
  * Forzar disparo (valida el umbral):
- *   P95_THRESHOLD_MS=1 pnpm test -- scheduling.bench   # debe fallar con TRIGGER FIRED
+ *   P95_THRESHOLD_MS=1 pnpm test:bench   # debe fallar con TRIGGER FIRED
+ *   (PowerShell: $env:P95_THRESHOLD_MS=1; pnpm test:bench)
 
  * REEVALUACION TRIMESTRAL — label `icebox`, no es trabajo programado.
  * Proxima revision: anotar fecha al re-ejecutar cada trimestre.

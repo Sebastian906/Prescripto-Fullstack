@@ -4,6 +4,10 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { ThrottlerExceptionFilter } from './../src/shared/throttler/throttler-exception.filter';
+import {
+  buildCorsOptions,
+  resolveCorsAllowlist,
+} from './../src/shared/utils/cors.util';
 
 /**
  * Contrato HTTP global (e2e): replica el bootstrap de src/main.ts.
@@ -12,8 +16,7 @@ import { ThrottlerExceptionFilter } from './../src/shared/throttler/throttler-ex
  */
 describe('HTTP contract (e2e)', () => {
   let app: INestApplication<App>;
-  const allowedOrigin =
-    process.env.CORS_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5173';
+  let allowedOrigins: string[] = [];
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -30,22 +33,9 @@ describe('HTTP contract (e2e)', () => {
       }),
     );
     app.useGlobalFilters(new ThrottlerExceptionFilter());
-    app.enableCors({
-      origin: (origin: string | undefined, cb: (err: Error | null, ok?: boolean) => void) => {
-        if (!origin) return cb(null, true);
-        return cb(null, origin === allowedOrigin);
-      },
-      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-      allowedHeaders: [
-        'Content-Type',
-        'Authorization',
-        'token',
-        'atoken',
-        'dtoken',
-        'stripe-signature',
-      ],
-      exposedHeaders: ['X-Request-Id', 'Retry-After'],
-    });
+    app.enableCors(buildCorsOptions());
+    // Resolved after module compile: ConfigModule has loaded backend/.env.
+    allowedOrigins = resolveCorsAllowlist();
     await app.init();
   });
 
@@ -118,22 +108,31 @@ describe('HTTP contract (e2e)', () => {
     expect(typeof res.body.requestId).toBe('string');
   });
 
-  it('CORS: preflight desde origen permitido devuelve ACAO y expone X-Request-Id', async () => {
-    const preflight = await request(app.getHttpServer())
-      .options('/api/auth/login')
-      .set('Origin', allowedOrigin)
-      .set('Access-Control-Request-Method', 'POST')
-      .set('Access-Control-Request-Headers', 'content-type,token');
-    expect([200, 204]).toContain(preflight.status);
-    expect(preflight.headers['access-control-allow-origin']).toBe(allowedOrigin);
+  it('CORS: cada origen configurado recibe ACAO y expone X-Request-Id', async () => {
+    expect(allowedOrigins.length).toBeGreaterThan(0);
+    for (const allowedOrigin of allowedOrigins) {
+      const preflight = await request(app.getHttpServer())
+        .options('/api/auth/login')
+        .set('Origin', allowedOrigin)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'content-type,token');
+      expect([200, 204]).toContain(preflight.status);
+      expect(preflight.headers['access-control-allow-origin']).toBe(
+        allowedOrigin,
+      );
 
-    const get = await request(app.getHttpServer())
-      .get('/api/health')
-      .set('Origin', allowedOrigin)
-      .expect(200);
-    expect(get.headers['access-control-allow-origin']).toBe(allowedOrigin);
-    expect(String(get.headers['access-control-expose-headers'])).toContain('X-Request-Id');
-    expect(String(get.headers['access-control-expose-headers'])).toContain('Retry-After');
+      const get = await request(app.getHttpServer())
+        .get('/api/health')
+        .set('Origin', allowedOrigin)
+        .expect(200);
+      expect(get.headers['access-control-allow-origin']).toBe(allowedOrigin);
+      expect(String(get.headers['access-control-expose-headers'])).toContain(
+        'X-Request-Id',
+      );
+      expect(String(get.headers['access-control-expose-headers'])).toContain(
+        'Retry-After',
+      );
+    }
   });
 
   it('CORS: origen no listado no recibe ACAO', async () => {
