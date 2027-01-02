@@ -1235,7 +1235,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN pnpm build
+RUN npm run build
 EXPOSE 3000
 CMD ["npm", "run", "start:prod"]
 ```
@@ -1247,7 +1247,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN pnpm build
+RUN npm run build
 
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
@@ -1283,10 +1283,11 @@ psql prescripto < backup.sql
 # 1. Clone repository
 git clone <repository-url>
 
-# 2. Install dependencies for all services
-cd backend && npm install
-cd ../frontend && npm install
-cd ../admin && npm install
+# 2. Install pnpm (once) and dependencies for all services
+npm install -g pnpm
+cd backend && pnpm install
+cd ../frontend && pnpm install
+cd ../admin && pnpm install
 cd ../chat && go mod download
 
 # 3. Configure environment variables
@@ -1348,18 +1349,22 @@ pnpm test:bench        # Icebox p95 benchmark (beam-search trigger, manual)
 pnpm test:e2e          # HTTP contract e2e (requires MongoDB)
 ```
 
-### Full-stack integration E2E (live services):
+**Full-stack integration E2E (live services):**
 
-# From the repo root; ADMIN_EMAIL/ADMIN_PASSWORD fall back to backend/.env
+From the repo root; `ADMIN_EMAIL`/`ADMIN_PASSWORD` fall back to `backend/.env`:
 
 ```bash
 node scripts/e2e/system.e2e.mjs   # Backend system flow (58 steps)
 node scripts/e2e/chat.e2e.mjs     # Chat REST + WebSocket contract (15 steps)
 ```
 
-The system suite needs a running backend + MongoDB (plus working
-Cloudinary/SMTP configuration); the chat suite also needs the chat service
-on :4000. Wait ~60 s between runs because of the global 100 req/min/IP throttler.
+The suites require Node.js 22.4+ (global `WebSocket`; on Node 20.12–22.3 run
+`chat.e2e.mjs` with `--experimental-websocket`). The system suite needs a
+running backend + MongoDB (plus working Cloudinary/SMTP configuration) and
+creates persistent users, appointments and notifications — point it only at a
+disposable database with test credentials. The chat suite also needs the chat
+service on :4000. Wait ~60 s between runs because of the global 100 req/min/IP
+throttler.
 
 ### Linting and Formatting
 

@@ -1235,7 +1235,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN pnpm build
+RUN npm run build
 EXPOSE 3000
 CMD ["npm", "run", "start:prod"]
 ```
@@ -1247,7 +1247,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN pnpm build
+RUN npm run build
 
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
@@ -1283,10 +1283,11 @@ psql prescripto < backup.sql
 # 1. Clonar repositorio
 git clone <repository-url>
 
-# 2. Instalar dependencias para todos los servicios
-cd backend && npm install
-cd ../frontend && npm install
-cd ../admin && npm install
+# 2. Instalar pnpm (una vez) y las dependencias de todos los servicios
+npm install -g pnpm
+cd backend && pnpm install
+cd ../frontend && pnpm install
+cd ../admin && pnpm install
 cd ../chat && go mod download
 
 # 3. Configurar variables de entorno
@@ -1350,17 +1351,19 @@ pnpm test:e2e          # Pruebas E2E de contrato HTTP (requiere MongoDB)
 
 **Pruebas de integración E2E full-stack (servicios en ejecución):**
 
-# Desde la raíz del repositorio; ADMIN_EMAIL/ADMIN_PASSWORD toman sus valores por defecto de backend/.env
+Desde la raíz del repositorio; `ADMIN_EMAIL`/`ADMIN_PASSWORD` toman sus valores por defecto de `backend/.env`:
 
 ```bash
 node scripts/e2e/system.e2e.mjs   # Flujo del sistema backend (58 pasos)
 node scripts/e2e/chat.e2e.mjs     # Contrato REST + WebSocket para el chat (15 pasos)
 ```
 
-El conjunto de pruebas del sistema requiere que el backend y MongoDB estén en ejecución (además de una configuración válida de 
-Cloudinary/SMTP); el conjunto de pruebas de chat también requiere que el servicio de chat esté activo en el puerto :4000. Se 
-recomienda esperar unos 60 segundos entre ejecuciones debido a la limitación global de 100 peticiones por minuto por dirección 
-IP.
+Las suites requieren Node.js 22.4+ (`WebSocket` global; en Node 20.12–22.3 ejecutar
+`chat.e2e.mjs` con `--experimental-websocket`). El conjunto de pruebas del sistema requiere que el backend y MongoDB estén en
+ejecución (además de una configuración válida de Cloudinary/SMTP) y crea usuarios, citas y notificaciones persistentes: úsalo
+solo contra una base de datos desechable con credenciales de prueba. El conjunto de pruebas de chat también requiere que el
+servicio de chat esté activo en el puerto :4000. Se recomienda esperar unos 60 segundos entre ejecuciones debido a la
+limitación global de 100 peticiones por minuto por dirección IP.
 
 ### Linting y Formateo
 
