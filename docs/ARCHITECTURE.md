@@ -1083,7 +1083,7 @@ only commits that already passed `ci.yml` (lint + tests + build).
    `git worktree add ../release-vX.Y.Z vX.Y.Z` and run each command below
    from inside `../release-vX.Y.Z` (`git worktree remove ../release-vX.Y.Z`
    afterwards).
-   - backend: `cd backend && pnpm install --frozen-lockfile && pnpm exec eslint "{src,apps,libs,test}/**/*.ts" && pnpm exec jest --runInBand src/tests && pnpm build`,
+   - backend: `cd backend && pnpm install --frozen-lockfile && pnpm exec eslint "{src,apps,libs,test}/**/*.ts" && pnpm exec jest --runInBand src/tests --testPathIgnorePatterns scheduling.bench && pnpm build`,
      then `pnpm start:prod` (`pnpm build` is mandatory: migration reads
      `dist/migration/sql/001_create_schema.sql`). The eslint command has no
      `--fix` and jest is scoped exactly as in `ci.yml`; `pnpm lint` mutates

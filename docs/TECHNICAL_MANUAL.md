@@ -1148,8 +1148,8 @@ LOG_LEVEL=info
 
 **Production Build:**
 ```bash
-npm run build
-npm run start:prod
+pnpm build
+pnpm start:prod
 ```
 
 **Deployment Checklist:**
@@ -1174,7 +1174,7 @@ npm run start:prod
 
 **Production Build:**
 ```bash
-npm run build
+pnpm build
 ```
 
 Outputs to `dist/` directory
@@ -1199,7 +1199,7 @@ Same as frontend process
 
 **Build:**
 ```bash
-npm run build
+pnpm build
 ```
 
 **Deployment:** Same options as frontend
@@ -1235,7 +1235,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN npm run build
+RUN pnpm build
 EXPOSE 3000
 CMD ["npm", "run", "start:prod"]
 ```
@@ -1247,7 +1247,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
-RUN npm run build
+RUN pnpm build
 
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
@@ -1294,13 +1294,13 @@ cp .env.example .env
 
 # 4. Start services (in separate terminals)
 # Terminal 1
-cd backend && npm run start:dev
+cd backend && pnpm start:dev
 
 # Terminal 2
-cd frontend && npm run dev
+cd frontend && pnpm dev
 
 # Terminal 3
-cd admin && npm run dev
+cd admin && pnpm dev
 
 # Terminal 4
 cd chat && go run ./cmd/server
@@ -1338,24 +1338,35 @@ cd chat && go run ./cmd/server
 
 ### Testing
 
-**Backend Testing (Jest):**
+**Backend unit tests (Jest):**
 ```bash
-npm run test           # Run all tests
-npm run test:watch    # Watch mode
-npm run test:cov      # Coverage report
+cd backend
+pnpm test              # Unit suite (bench excluded)
+pnpm test:watch        # Watch mode
+pnpm test:cov          # Coverage report
+pnpm test:bench        # Icebox p95 benchmark (beam-search trigger, manual)
+pnpm test:e2e          # HTTP contract e2e (requires MongoDB)
 ```
 
-**E2E Testing:**
+### Full-stack integration E2E (live services):
+
+# From the repo root; ADMIN_EMAIL/ADMIN_PASSWORD fall back to backend/.env
+
 ```bash
-npm run test:e2e       # Run E2E tests
+node scripts/e2e/system.e2e.mjs   # Backend system flow (58 steps)
+node scripts/e2e/chat.e2e.mjs     # Chat REST + WebSocket contract (15 steps)
 ```
+
+The system suite needs a running backend + MongoDB (plus working
+Cloudinary/SMTP configuration); the chat suite also needs the chat service
+on :4000. Wait ~60 s between runs because of the global 100 req/min/IP throttler.
 
 ### Linting and Formatting
 
 **Backend:**
 ```bash
-npm run lint          # Check code style
-npm run format        # Auto-format code
+pnpm lint          # Check code style
+pnpm format        # Auto-format code
 ```
 
 ---

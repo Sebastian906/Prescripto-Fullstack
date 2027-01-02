@@ -1084,7 +1084,7 @@ CD promueve solo commits que ya pasaron `ci.yml` (lint + tests + build).
    `git worktree add ../release-vX.Y.Z vX.Y.Z` y ejecutar cada comando
    dentro de `../release-vX.Y.Z` (quitar con
    `git worktree remove ../release-vX.Y.Z` al terminar).
-   - backend: `cd backend && pnpm install --frozen-lockfile && pnpm exec eslint "{src,apps,libs,test}/**/*.ts" && pnpm exec jest --runInBand src/tests && pnpm build`,
+   - backend: `cd backend && pnpm install --frozen-lockfile && pnpm exec eslint "{src,apps,libs,test}/**/*.ts" && pnpm exec jest --runInBand src/tests --testPathIgnorePatterns scheduling.bench && pnpm build`,
      y luego `pnpm start:prod` (`pnpm build` es obligatorio: la migración lee
      `dist/migration/sql/001_create_schema.sql`). El eslint va sin `--fix` y
      jest queda limitado igual que en `ci.yml`; `pnpm lint` muta archivos y
