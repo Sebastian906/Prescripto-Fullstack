@@ -207,7 +207,7 @@ export class AppointmentsService {
 
       // Entrega best-effort FUERA de la tx: nunca rompe la reserva.
       if (bookedNotification) {
-        await this.notificationsFanout?.dispatchSafe(
+        void this.notificationsFanout?.dispatchSafe(
           'booked',
           bookedNotification.payload,
           bookedNotification.email,
@@ -401,7 +401,7 @@ export class AppointmentsService {
 
       // Entrega best-effort FUERA de la tx.
       if (cancelledNotification) {
-        await this.notificationsFanout?.dispatchSafe(
+        void this.notificationsFanout?.dispatchSafe(
           'cancelled',
           cancelledNotification.payload,
           cancelledNotification.email,
@@ -750,7 +750,7 @@ export class AppointmentsService {
     await this.outbox?.append('paid', paidPayload, undefined);
 
     if (dispatchFanout) {
-      await this.notificationsFanout?.dispatchSafe(
+      void this.notificationsFanout?.dispatchSafe(
         'paid',
         paidPayload,
         String(appointment.userData?.email ?? ''),

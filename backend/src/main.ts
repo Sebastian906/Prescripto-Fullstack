@@ -5,6 +5,7 @@ import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ThrottlerExceptionFilter } from './shared/throttler/throttler-exception.filter';
 import { getJwtParityError } from './shared/utils/jwt-secrets.util';
+import { buildCorsOptions } from './shared/utils/cors.util';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
@@ -21,33 +22,8 @@ async function bootstrap() {
     }),
   );
   app.useGlobalFilters(new ThrottlerExceptionFilter());
-  // Strict allowlist: CORS_ORIGINS preferred, else FRONTEND_URL + ADMIN_URL (README names).
-  // Unknown browser origins get no ACAO header (blocked). rawBody + pipes untouched.
-  const rawList = process.env.CORS_ORIGINS
-    ? process.env.CORS_ORIGINS.split(',')
-    : ([process.env.FRONTEND_URL, process.env.ADMIN_URL].filter(
-        Boolean,
-      ) as string[]);
-  const allowlist = rawList.map((o) => o.trim()).filter(Boolean);
-  app.enableCors({
-    origin: (
-      origin: string | undefined,
-      cb: (err: Error | null, ok?: boolean) => void,
-    ) => {
-      if (!origin) return cb(null, true); // curl / healthchecks / non-browser
-      return cb(null, allowlist.includes(origin));
-    },
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'token',
-      'atoken',
-      'dtoken',
-      'stripe-signature',
-    ],
-    exposedHeaders: ['X-Request-Id', 'Retry-After'],
-  });
+  // rawBody + pipes untouched.
+  app.enableCors(buildCorsOptions());
 
   // Swagger config
   const config = new DocumentBuilder()

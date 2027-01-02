@@ -1148,8 +1148,8 @@ LOG_LEVEL=info
 
 **Build de Producción:**
 ```bash
-npm run build
-npm run start:prod
+pnpm build
+pnpm start:prod
 ```
 
 **Lista de Verificación de Despliegue:**
@@ -1174,7 +1174,7 @@ npm run start:prod
 
 **Build de Producción:**
 ```bash
-npm run build
+pnpm build
 ```
 
 Salida a directorio `dist/`
@@ -1199,7 +1199,7 @@ Mismo proceso que frontend
 
 **Build:**
 ```bash
-npm run build
+pnpm build
 ```
 
 **Despliegue:** Mismas opciones que frontend
@@ -1283,10 +1283,11 @@ psql prescripto < backup.sql
 # 1. Clonar repositorio
 git clone <repository-url>
 
-# 2. Instalar dependencias para todos los servicios
-cd backend && npm install
-cd ../frontend && npm install
-cd ../admin && npm install
+# 2. Instalar pnpm (una vez) y las dependencias de todos los servicios
+npm install -g pnpm
+cd backend && pnpm install
+cd ../frontend && pnpm install
+cd ../admin && pnpm install
 cd ../chat && go mod download
 
 # 3. Configurar variables de entorno
@@ -1294,13 +1295,13 @@ cp .env.example .env
 
 # 4. Iniciar servicios (en terminales separadas)
 # Terminal 1
-cd backend && npm run start:dev
+cd backend && pnpm start:dev
 
 # Terminal 2
-cd frontend && npm run dev
+cd frontend && pnpm dev
 
 # Terminal 3
-cd admin && npm run dev
+cd admin && pnpm dev
 
 # Terminal 4
 cd chat && go run ./cmd/server
@@ -1338,24 +1339,38 @@ cd chat && go run ./cmd/server
 
 ### Testing
 
-**Testing del Backend (Jest):**
+**Pruebas unitarias del backend (Jest):**
 ```bash
-npm run test           # Ejecutar todas las pruebas
-npm run test:watch    # Modo watch
-npm run test:cov      # Reporte de cobertura
+cd backend
+pnpm test              # Conjunto de pruebas unitarias (excluye benchmarks)
+pnpm test:watch        # Modo de observación (watch mode)
+pnpm test:cov          # Informe de cobertura (coverage report)
+pnpm test:bench        # Benchmark p95 (disparador de búsqueda por haz/beam-search; ejecución manual)
+pnpm test:e2e          # Pruebas E2E de contrato HTTP (requiere MongoDB)
 ```
 
-**Testing E2E:**
+**Pruebas de integración E2E full-stack (servicios en ejecución):**
+
+Desde la raíz del repositorio; `ADMIN_EMAIL`/`ADMIN_PASSWORD` toman sus valores por defecto de `backend/.env`:
+
 ```bash
-npm run test:e2e       # Ejecutar pruebas E2E
+node scripts/e2e/system.e2e.mjs   # Flujo del sistema backend (58 pasos)
+node scripts/e2e/chat.e2e.mjs     # Contrato REST + WebSocket para el chat (15 pasos)
 ```
+
+Las suites requieren Node.js 22.4+ (`WebSocket` global; en Node 20.12–22.3 ejecutar
+`chat.e2e.mjs` con `--experimental-websocket`). El conjunto de pruebas del sistema requiere que el backend y MongoDB estén en
+ejecución (además de una configuración válida de Cloudinary/SMTP) y crea usuarios, citas y notificaciones persistentes: úsalo
+solo contra una base de datos desechable con credenciales de prueba. El conjunto de pruebas de chat también requiere que el
+servicio de chat esté activo en el puerto :4000. Se recomienda esperar unos 60 segundos entre ejecuciones debido a la
+limitación global de 100 peticiones por minuto por dirección IP.
 
 ### Linting y Formateo
 
 **Backend:**
 ```bash
-npm run lint          # Verificar estilo de código
-npm run format        # Auto-formatear código
+pnpm lint          # Verificar estilo de código
+pnpm format        # Auto-formatear código
 ```
 
 ---

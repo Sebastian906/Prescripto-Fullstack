@@ -66,4 +66,43 @@ describe('NotificationsFanout (pre-worker best-effort)', () => {
 
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  it('dispatchSafe no propaga fallos y se limpia del set de envíos en vuelo', async () => {
+    const notify = jest.fn().mockRejectedValue(new Error('smtp down'));
+    const send = jest.fn().mockResolvedValue(undefined);
+    const fanout = mockFanout(notify, send);
+
+    await expect(
+      fanout.dispatchSafe('booked', bookedRecord().payload, 'p@test.com'),
+    ).resolves.toBeUndefined();
+    await expect(fanout.onApplicationShutdown()).resolves.toBeUndefined();
+  });
+
+  it('shutdown espera el dispatchSafe en vuelo antes de terminar', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const notify = jest.fn().mockImplementation(() => gate);
+    const send = jest.fn().mockResolvedValue(undefined);
+    const fanout = mockFanout(notify, send);
+
+    const pending = fanout.dispatchSafe(
+      'booked',
+      bookedRecord().payload,
+      'p@test.com',
+    );
+
+    let drained = false;
+    const shutdown = fanout.onApplicationShutdown().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+
+    release();
+    await Promise.all([pending, shutdown]);
+    expect(drained).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
 });

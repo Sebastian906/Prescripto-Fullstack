@@ -65,7 +65,7 @@ export class AdminService {
 
   async addDoctor(
     body: any,
-    imageFile: Parameters<CloudinaryService['uploadImage']>[0],
+    imageFile?: Parameters<CloudinaryService['uploadImage']>[0],
   ) {
     const {
       name,
@@ -118,8 +118,18 @@ export class AdminService {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    const imageUpload = await this.cloudinaryService.uploadImage(imageFile);
-    const imageUrl = imageUpload.secure_url;
+    let imageUrl = '';
+    if (imageFile) {
+      const imageUpload = await this.cloudinaryService.uploadImage(imageFile);
+      imageUrl = imageUpload.secure_url;
+    }
+
+    let parsedAddress: { line1: string; line2: string };
+    try {
+      parsedAddress = JSON.parse(address);
+    } catch {
+      throw new BadRequestException('address must be valid JSON');
+    }
 
     const newDoctor = new this.doctorModel({
       name,
@@ -131,10 +141,11 @@ export class AdminService {
       experience,
       about,
       fees: Number(fees),
-      address: JSON.parse(address),
+      address: parsedAddress,
     });
 
     await newDoctor.save();
+    this.doctorService.invalidateDoctorsList();
 
     return { success: true, message: 'Doctor added successfully' };
   }
@@ -237,7 +248,7 @@ export class AdminService {
     }
 
     // Entrega best-effort: nunca rompe el cancel.
-    await this.notificationsFanout?.dispatchSafe(
+    void this.notificationsFanout?.dispatchSafe(
       'cancelled',
       cancelledPayload,
       String(appointment.userData?.email ?? ''),

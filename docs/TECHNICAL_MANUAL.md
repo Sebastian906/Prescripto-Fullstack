@@ -1148,8 +1148,8 @@ LOG_LEVEL=info
 
 **Production Build:**
 ```bash
-npm run build
-npm run start:prod
+pnpm build
+pnpm start:prod
 ```
 
 **Deployment Checklist:**
@@ -1174,7 +1174,7 @@ npm run start:prod
 
 **Production Build:**
 ```bash
-npm run build
+pnpm build
 ```
 
 Outputs to `dist/` directory
@@ -1199,7 +1199,7 @@ Same as frontend process
 
 **Build:**
 ```bash
-npm run build
+pnpm build
 ```
 
 **Deployment:** Same options as frontend
@@ -1283,10 +1283,11 @@ psql prescripto < backup.sql
 # 1. Clone repository
 git clone <repository-url>
 
-# 2. Install dependencies for all services
-cd backend && npm install
-cd ../frontend && npm install
-cd ../admin && npm install
+# 2. Install pnpm (once) and dependencies for all services
+npm install -g pnpm
+cd backend && pnpm install
+cd ../frontend && pnpm install
+cd ../admin && pnpm install
 cd ../chat && go mod download
 
 # 3. Configure environment variables
@@ -1294,13 +1295,13 @@ cp .env.example .env
 
 # 4. Start services (in separate terminals)
 # Terminal 1
-cd backend && npm run start:dev
+cd backend && pnpm start:dev
 
 # Terminal 2
-cd frontend && npm run dev
+cd frontend && pnpm dev
 
 # Terminal 3
-cd admin && npm run dev
+cd admin && pnpm dev
 
 # Terminal 4
 cd chat && go run ./cmd/server
@@ -1338,24 +1339,39 @@ cd chat && go run ./cmd/server
 
 ### Testing
 
-**Backend Testing (Jest):**
+**Backend unit tests (Jest):**
 ```bash
-npm run test           # Run all tests
-npm run test:watch    # Watch mode
-npm run test:cov      # Coverage report
+cd backend
+pnpm test              # Unit suite (bench excluded)
+pnpm test:watch        # Watch mode
+pnpm test:cov          # Coverage report
+pnpm test:bench        # Icebox p95 benchmark (beam-search trigger, manual)
+pnpm test:e2e          # HTTP contract e2e (requires MongoDB)
 ```
 
-**E2E Testing:**
+**Full-stack integration E2E (live services):**
+
+From the repo root; `ADMIN_EMAIL`/`ADMIN_PASSWORD` fall back to `backend/.env`:
+
 ```bash
-npm run test:e2e       # Run E2E tests
+node scripts/e2e/system.e2e.mjs   # Backend system flow (58 steps)
+node scripts/e2e/chat.e2e.mjs     # Chat REST + WebSocket contract (15 steps)
 ```
+
+The suites require Node.js 22.4+ (global `WebSocket`; on Node 20.12–22.3 run
+`chat.e2e.mjs` with `--experimental-websocket`). The system suite needs a
+running backend + MongoDB (plus working Cloudinary/SMTP configuration) and
+creates persistent users, appointments and notifications — point it only at a
+disposable database with test credentials. The chat suite also needs the chat
+service on :4000. Wait ~60 s between runs because of the global 100 req/min/IP
+throttler.
 
 ### Linting and Formatting
 
 **Backend:**
 ```bash
-npm run lint          # Check code style
-npm run format        # Auto-format code
+pnpm lint          # Check code style
+pnpm format        # Auto-format code
 ```
 
 ---

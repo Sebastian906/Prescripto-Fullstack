@@ -170,7 +170,7 @@ export class DoctorsService {
     }
 
     // Entrega best-effort: nunca rompe el "marcar completada".
-    await this.notificationsFanout?.dispatchSafe(
+    void this.notificationsFanout?.dispatchSafe(
       'completed',
       completedPayload,
       String(appt.userData?.email ?? ''),
@@ -241,7 +241,7 @@ export class DoctorsService {
     }
 
     // Entrega best-effort: nunca rompe el cancel.
-    await this.notificationsFanout?.dispatchSafe(
+    void this.notificationsFanout?.dispatchSafe(
       'cancelled',
       cancelledPayload,
       String(appointment.userData?.email ?? ''),
@@ -311,7 +311,7 @@ export class DoctorsService {
   }
 
   // El listado público se cachea 60s; cualquier mutación lo invalida al instante.
-  private invalidateDoctorsList(): void {
+  invalidateDoctorsList(): void {
     this.cacheService?.invalidatePrefix('doctors:list');
   }
 }
