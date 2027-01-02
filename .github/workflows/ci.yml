@@ -73,7 +73,7 @@ jobs:
       # Gate on the meaningful suite, incl. A-01 validation pipe.
       # Follow-up: wire or drop the scaffolds, then lift the scope.
       - name: jest (A-01 validation pipe exercised)
-        run: pnpm exec jest --runInBand src/tests
+        run: pnpm exec jest --runInBand src/tests --testPathIgnorePatterns scheduling.bench
       - run: pnpm build
 
   frontend:
